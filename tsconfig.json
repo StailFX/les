@@ -1,19 +1,20 @@
 {
   "compilerOptions": {
-    "lib": ["dom", "es2017"],
-    "outDir": "./dist/",
-    "sourceMap": true,
-    "esModuleInterop": true,
-    "noImplicitAny": false,
-    "module": "esnext",
-    "moduleResolution": "node",
-    "target": "es6",
-    "jsx": "react",
-    "typeRoots": ["node_modules/@types", "src/typings"],
-    "resolveJsonModule": true
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
   },
-  "exclude": [
-    "node_modules",
-    "dist"
+  "include": [
+    "src/Screen.tsx",
+    "src/entry.tsx",
+    "src/dev.tsx"
   ]
 }
