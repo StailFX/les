@@ -4,12 +4,12 @@
 
 ## Настройки BroJS
 
-Fire.app 1.8.4 сопоставляет регистр пути с ключом в своём реестре `apps`. Для `/les` в публичном HTML нужна запись `apps.les = { name: 'les', version: 'develop' }` и навигация `les.main = /les`. Если действующий маршрут `/Les` используется как закладка, его обслуживает отдельный ключ `apps.Les`, указывающий на тот же артефакт. При установке параметров через карточку используйте её фактический регистр. При наличии обеих форм параметры `les` имеют приоритет над устаревшими `Les`. Адрес CDN берётся из общего параметра BroJS `baseUrl` (только `https://` без пути), по умолчанию `https://static.brojs.ru`.
+Fire.app 1.8.4 сопоставляет регистр пути с ключом в своём реестре `apps`. Для `/les` в публичном HTML нужна запись `apps.les = { name: 'les', version: 'develop' }` и навигация `les.main = /les`. Если действующий маршрут `/Les` используется как закладка, его обслуживает отдельный ключ `apps.Les`, указывающий на тот же артефакт. При установке параметров через карточку используйте её фактический регистр. При наличии обеих форм параметры `les` имеют приоритет над устаревшими `Les`. Адрес CDN берётся из общего параметра BroJS `baseUrl` (только `https://` без пути), по умолчанию `https://static.brojs.ru`. Любой такой HTTPS origin считается доверенным: уровень доверия тот же, что у самого Fire.app, который загружает Les с того же `baseUrl`. Поэтому менять `baseUrl` может только администратор BroJS, а параметры `les.*` подменить origin модулей не могут.
 
 | Параметр | Значение |
 |---|---|
 | `les.api` | `https://replica.readmepls.ru/api` для учебного стенда. Допускаются URL на домене Реплики и пути того же origin. |
-| `les.module.intake` | Необязательный URL `https://static.brojs.ru/meetings-intake/<версия>/index.js`. По умолчанию используется `develop`. Выбранная сборка должна экспортировать `mountHosted` и `unmount`. |
+| `les.module.intake` | Необязательный URL `https://static.brojs.ru/meetings-intake/<версия>/index.js`. По умолчанию используется `develop`. Фича `intakeVersion` выбирает версию оболочки на CDN и имеет приоритет над этим URL. Выбранная сборка должна экспортировать `mountHosted` и `unmount`. |
 | `les.module.protocol`, `les.module.board`, `les.module.followup` | Необязательные URL разделов. Поддерживаются пути `https://static.brojs.ru/meetings-<раздел>/<версия>/index.js`, `/modules/<раздел>/<версия>/index.js` и `/modules/<раздел>/index.js`. |
 | Фичи `les` | `protocolVersion`, `boardVersion`, `followupVersion` выбирают версию соответствующего раздела на CDN и имеют приоритет над его URL в том же пространстве имён. |
 | Фичи `les` | `agenda`, `followup`, `demoSeed`, `aiParse`, `monetization`, `trackerCopy`, `landing`, `auth` передаются в оболочку и её разделы. |
