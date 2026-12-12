@@ -1,17 +1,38 @@
-const CDN = 'https://static.brojs.ru'
+const DEFAULT_CDN = 'https://static.brojs.ru'
 const API_ORIGIN = 'https://replica.readmepls.ru'
-const NAMESPACES = ['Les', 'les'] as const
+const NAMESPACES = ['les', 'Les'] as const
 const CHILD_APPS = ['protocol', 'board', 'followup'] as const
-const FEATURE_KEYS = ['agenda', 'followup', 'demoSeed', 'aiParse', 'monetization', 'trackerCopy'] as const
+const FEATURE_KEYS = [
+  'agenda',
+  'followup',
+  'demoSeed',
+  'aiParse',
+  'monetization',
+  'trackerCopy',
+  'landing',
+  'auth',
+] as const
+const PROVIDERS = ['gigachat', 'deterministic'] as const
 
 type ChildApp = (typeof CHILD_APPS)[number]
 type FeatureKey = (typeof FEATURE_KEYS)[number]
 type App = 'intake' | ChildApp
 
+export type AppConfig = {
+  workspaceName?: string
+  defaultTimezone?: string
+  freeLimit?: number
+  teamLimit?: number
+  teamPrice?: number
+  upcomingDays?: number
+  defaultProvider?: (typeof PROVIDERS)[number]
+}
+
 export type HostedOptions = {
   apiBaseUrl?: string
   moduleUrls?: Partial<Record<ChildApp, string>>
   featureFlags?: Partial<Record<FeatureKey, boolean>>
+  appConfig?: AppConfig
 }
 
 export type FireSettings = {
@@ -32,14 +53,27 @@ function safeVersion(value: unknown): string | undefined {
   if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return value
 }
 
-function cdnEntry(app: App, version: string): string {
-  return `${CDN}/meetings-${app}/${version}/index.js`
+function cdnBase(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_CDN
+  const raw = value.trim().replace(/\/+$/, '')
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return DEFAULT_CDN
+    if (url.port || url.pathname !== '/' || `${url.origin}` !== raw) return DEFAULT_CDN
+    return url.origin
+  } catch {
+    return DEFAULT_CDN
+  }
 }
 
-function moduleUrl(app: App, value: unknown): string | undefined {
+function cdnEntry(cdn: string, app: App, version: string): string {
+  return `${cdn}/meetings-${app}/${version}/index.js`
+}
+
+function moduleUrl(cdn: string, app: App, value: unknown): string | undefined {
   if (typeof value !== 'string') return
   const url = value.trim()
-  const cdnPrefix = `${CDN}/meetings-${app}/`
+  const cdnPrefix = `${cdn}/meetings-${app}/`
   if (url.startsWith(cdnPrefix)) {
     const [version, entry, extra] = url.slice(cdnPrefix.length).split('/')
     if (safeVersion(version) && entry === 'index.js' && extra === undefined) return url
@@ -83,20 +117,60 @@ function booleanFeature(value: unknown, key: string): boolean | undefined {
   if (['false', '0', 'off', 'no'].includes(normalized)) return false
 }
 
+function text(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return
+  const result = value.trim()
+  if (result && result.length <= max && !/[\u0000-\u001f\u007f<>]/.test(result)) return result
+}
+
+function timezone(value: unknown): string | undefined {
+  const zone = text(value, 64)
+  if (!zone || !/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/.test(zone)) return
+  try {
+    new Intl.DateTimeFormat('ru', { timeZone: zone })
+    return zone
+  } catch {
+    return
+  }
+}
+
+function positiveInt(value: unknown): number | undefined {
+  const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
+  if (!/^[1-9][0-9]{0,8}$/.test(raw)) return
+  return Number(raw)
+}
+
+function provider(value: unknown): AppConfig['defaultProvider'] {
+  if (typeof value !== 'string') return
+  const normalized = value.trim().toLowerCase()
+  return PROVIDERS.find(item => item === normalized)
+}
+
+const APP_CONFIG_READERS: { [K in keyof AppConfig]-?: (value: unknown) => AppConfig[K] } = {
+  workspaceName: value => text(value, 80),
+  defaultTimezone: timezone,
+  freeLimit: positiveInt,
+  teamLimit: positiveInt,
+  teamPrice: positiveInt,
+  upcomingDays: positiveInt,
+  defaultProvider: provider,
+}
+
 export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; hosted: HostedOptions } {
   const readConfig = (namespace: string, key: string) => config?.getConfigValue?.(`${namespace}.${key}`)
   const readFeature = (namespace: string, key: string) =>
     config?.getFeatureValue?.(namespace, key) ?? config?.getFeatures?.(namespace)?.[key]
 
+  const cdn = cdnBase(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = firstValid(namespace => apiUrl(readConfig(namespace, 'api')))
-  const intakeUrl = firstValid(namespace => moduleUrl('intake', readConfig(namespace, 'module.intake')))
+  const intakeUrl = firstValid(namespace => moduleUrl(cdn, 'intake', readConfig(namespace, 'module.intake')))
   const moduleUrls: NonNullable<HostedOptions['moduleUrls']> = {}
   const featureFlags: NonNullable<HostedOptions['featureFlags']> = {}
   for (const app of CHILD_APPS) {
     const key = `${app}Version`
     const url = firstValid(namespace => {
       const version = safeVersion(featureValue(readFeature(namespace, key), key, undefined))
-      return version ? cdnEntry(app, version) : moduleUrl(app, readConfig(namespace, `module.${app}`))
+      return version ? cdnEntry(cdn, app, version) : moduleUrl(cdn, app, readConfig(namespace, `module.${app}`))
     })
     if (url !== undefined) moduleUrls[app] = url
   }
@@ -104,9 +178,15 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
     const flag = firstValid(namespace => booleanFeature(readFeature(namespace, key), key))
     if (flag !== undefined) featureFlags[key] = flag
   }
+  const appConfig: AppConfig = {}
+  for (const key of Object.keys(APP_CONFIG_READERS) as (keyof AppConfig)[]) {
+    const read = APP_CONFIG_READERS[key] as (value: unknown) => AppConfig[typeof key]
+    const value = firstValid(namespace => read(readConfig(namespace, key)))
+    if (value !== undefined) (appConfig as Record<string, unknown>)[key] = value
+  }
 
   return {
-    intakeUrl: intakeUrl ?? cdnEntry('intake', 'develop'),
-    hosted: { apiBaseUrl, moduleUrls, featureFlags },
+    intakeUrl: intakeUrl ?? cdnEntry(cdn, 'intake', 'develop'),
+    hosted: { apiBaseUrl, moduleUrls, featureFlags, appConfig },
   }
 }
