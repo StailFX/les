@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { join } = require('node:path')
 const { after, before, test } = require('node:test')
 const { chromium } = require('playwright')
-const fixture = require('../.tasks/fixtures/fire-settings.json')
+const fixture = require('./fixtures/fire-settings.json')
 
 const origin = 'http://127.0.0.1:4173'
 const cdn = 'https://static.brojs.ru'
@@ -97,7 +97,7 @@ function navigateWithFire(page, path) {
 
 test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async t => {
   const page = await openPage(t, fixture)
-  await page.route(fixture.config['Les.module.intake'], route => js(route, { body: hostedModule }))
+  await page.route(fixture.config['les.module.intake'], route => js(route, { body: hostedModule }))
   const firstUrl = `${origin}/les?keep=1#/sources/meeting/segments/revision`
   await page.goto(firstUrl)
   await page.getByText('Hosted intake').waitFor()
@@ -112,7 +112,16 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
         board: `${cdn}/meetings-board/f4-v2/index.js`,
         followup: `${cdn}/meetings-followup/v1.2.0/index.js`,
       },
-      featureFlags: { aiParse: false, followup: true, demoSeed: false },
+      featureFlags: { aiParse: false, followup: true, demoSeed: false, landing: true, auth: false },
+      appConfig: {
+        workspaceName: 'Реплика Продукт',
+        defaultTimezone: 'Europe/Moscow',
+        freeLimit: 5,
+        teamLimit: 100,
+        teamPrice: 2990,
+        upcomingDays: 7,
+        defaultProvider: 'gigachat',
+      },
     },
   }])
 
@@ -174,7 +183,7 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   const config = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
-    'Les.module.intake': fixture.config['Les.module.intake'],
+    'Les.module.intake': fixture.config['les.module.intake'],
     'Les.module.protocol': '/modules/protocol/v1.2.0/index.js',
     'Les.module.board': '/modules/board/v1.2.0/index.js',
     'Les.module.followup': '/modules/followup/v1.2.0/index.js',

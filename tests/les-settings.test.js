@@ -1,7 +1,7 @@
 const { readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
 const ts = require('typescript')
-const fixture = require('../.tasks/fixtures/fire-settings.json')
+const fixture = require('./fixtures/fire-settings.json')
 
 const source = readFileSync(resolve(__dirname, '../src/lesSettings.ts'), 'utf8')
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } })
@@ -27,20 +27,38 @@ test('reads Fire config and feature objects without supplying unconfigured intak
         board: 'https://static.brojs.ru/meetings-board/f4-v2/index.js',
         followup: 'https://static.brojs.ru/meetings-followup/v1.2.0/index.js',
       },
-      featureFlags: { aiParse: false, followup: true, demoSeed: false },
+      featureFlags: { aiParse: false, followup: true, demoSeed: false, landing: true, auth: false },
+      appConfig: {
+        workspaceName: 'Реплика Продукт',
+        defaultTimezone: 'Europe/Moscow',
+        freeLimit: 5,
+        teamLimit: 100,
+        teamPrice: 2990,
+        upcomingDays: 7,
+        defaultProvider: 'gigachat',
+      },
     },
   })
 })
 
-test('uses valid Les overrides before lowercase ones and preserves explicit false', () => {
+test('never forwards roles: the server owns owner/lead/member/viewer', () => {
+  const settings = resolveLesSettings(fire(fixture))
+  expect(settings.hosted.appConfig).not.toHaveProperty('roles')
+  expect(JSON.stringify(settings)).not.toContain('owner,lead')
+})
+
+test('uses valid lowercase les overrides before legacy Les ones and preserves explicit false', () => {
   const config = {
-    'Les.api': 'https://another.example/api',
-    'les.api': '/api/',
-    'Les.module.board': '/modules/board/index.js',
+    'les.api': 'https://another.example/api',
+    'Les.api': '/api/',
+    'les.module.board': '/modules/board/index.js',
+    'les.workspaceName': 'Лес',
+    'Les.workspaceName': 'Legacy',
+    'Les.teamPrice': '1990',
   }
   const features = {
-    Les: { agenda: { on: false, key: 'agenda' } },
-    les: { agenda: true, boardVersion: 'fallback', protocolVersion: 'v1.2.0' },
+    les: { agenda: { on: false, key: 'agenda' } },
+    Les: { agenda: true, boardVersion: 'fallback', protocolVersion: 'v1.2.0' },
   }
   expect(resolveLesSettings({ getConfigValue: key => config[key], getFeatures: app => features[app] }).hosted)
     .toEqual({
@@ -50,7 +68,50 @@ test('uses valid Les overrides before lowercase ones and preserves explicit fals
         protocol: 'https://static.brojs.ru/meetings-protocol/v1.2.0/index.js',
       },
       featureFlags: { agenda: false },
+      appConfig: { workspaceName: 'Лес', teamPrice: 1990 },
     })
+})
+
+test.each([
+  ['agenda'], ['followup'], ['demoSeed'], ['aiParse'], ['monetization'], ['trackerCopy'], ['landing'], ['auth'],
+])('forwards the %s feature flag', key => {
+  const on = resolveLesSettings(fire({ features: { les: { [key]: { on: true, key, value: 'true' } } } }))
+  const off = resolveLesSettings(fire({ features: { Les: { [key]: { on: false, key, value: 'true' } } } }))
+  expect(on.hosted.featureFlags).toEqual({ [key]: true })
+  expect(off.hosted.featureFlags).toEqual({ [key]: false })
+})
+
+test('builds CDN URLs from the BroJS baseUrl', () => {
+  const config = { baseUrl: 'https://cdn.brojs.example/', 'les.module.intake': 'https://cdn.brojs.example/meetings-intake/v1.3.0/index.js' }
+  const features = { les: { followupVersion: { on: true, key: 'followupVersion', value: 'v1.3.0' } } }
+  const settings = resolveLesSettings(fire({ config, features }))
+  expect(settings.intakeUrl).toBe('https://cdn.brojs.example/meetings-intake/v1.3.0/index.js')
+  expect(settings.hosted.moduleUrls).toEqual({ followup: 'https://cdn.brojs.example/meetings-followup/v1.3.0/index.js' })
+})
+
+test.each([
+  'http://static.example',
+  'https://user:pass@static.example',
+  'https://static.example/sub',
+  'https://static.example?x=1',
+  'javascript:alert(1)',
+  42,
+])('falls back to static.brojs.ru for an unsafe baseUrl %s', baseUrl => {
+  expect(resolveLesSettings(fire({ config: { baseUrl } })).intakeUrl)
+    .toBe('https://static.brojs.ru/meetings-intake/develop/index.js')
+})
+
+test('drops invalid product constants', () => {
+  const config = {
+    'les.workspaceName': '<script>',
+    'les.defaultTimezone': 'Mars/Olympus',
+    'les.freeLimit': '0',
+    'les.teamLimit': '-3',
+    'les.teamPrice': '12.5',
+    'les.upcomingDays': 'seven',
+    'les.defaultProvider': 'openai',
+  }
+  expect(resolveLesSettings(fire({ config })).hosted.appConfig).toEqual({})
 })
 
 test('ignores a disabled or mismatched version feature and falls back to the configured path', () => {
@@ -75,7 +136,7 @@ test.each([
   'https://static.brojs.ru/meetings-intake/develop/index.js/',
   '/modules/intake/develop/index.js',
 ])('uses intake develop for an unapproved shell URL %s', url => {
-  const config = { 'Les.module.intake': url }
+  const config = { 'les.module.intake': url }
   expect(resolveLesSettings(fire({ config })).intakeUrl)
     .toBe('https://static.brojs.ru/meetings-intake/develop/index.js')
 })
@@ -89,7 +150,7 @@ test.each([
   ['https://static.brojs.ru/meetings-protocol/develop/index.js', '/api/%2e%2e/private'],
 ])('leaves unsafe module and API settings to intake defaults (%s, %s)', (board, api) => {
   const config = { 'Les.module.board': board, 'Les.api': api }
-  expect(resolveLesSettings(fire({ config })).hosted).toEqual({ moduleUrls: {}, featureFlags: {} })
+  expect(resolveLesSettings(fire({ config })).hosted).toEqual({ moduleUrls: {}, featureFlags: {}, appConfig: {} })
 })
 
 test('leaves API, child URLs and flags to intake when Fire has no Les settings', () => {
@@ -97,7 +158,7 @@ test('leaves API, child URLs and flags to intake when Fire has no Les settings',
   const features = { 'meetings-intake': { agenda: false } }
   const defaults = {
     intakeUrl: 'https://static.brojs.ru/meetings-intake/develop/index.js',
-    hosted: { moduleUrls: {}, featureFlags: {} },
+    hosted: { moduleUrls: {}, featureFlags: {}, appConfig: {} },
   }
   expect(resolveLesSettings(fire({ config, features }))).toEqual(defaults)
   expect(resolveLesSettings()).toEqual(defaults)
