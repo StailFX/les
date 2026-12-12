@@ -71,6 +71,14 @@ function setup(intake) {
   return entry
 }
 
+test('BroJS develop uses a release key to avoid reusing a stale shell', async () => {
+  const entry = setup({ mountHosted: jest.fn(), unmount: jest.fn() })
+  window.System.import = jest.fn(window.System.import)
+  await entry.mount(entry.default.default, new FakeNode('div'))
+  expect(window.System.import.mock.calls[1][0]).toMatch(/\/meetings-intake\/develop\/index\.js\?build=[\w.-]+$/)
+  entry.unmount()
+})
+
 test('unmount during a pending mountHosted unmounts intake again once it resolves', async () => {
   const mounting = deferred()
   const roots = new Set()
@@ -118,7 +126,7 @@ test('an incompatible intake shows its own hint, not the network one', async () 
   expect(text).toContain('несовместима с этой страницей')
   expect(text).toContain('Попробуйте обновить страницу немного позже.')
   expect(text).not.toContain('подключение к интернету')
-  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js')
+  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js?build=20261212.2')
   entry.unmount()
 })
 
