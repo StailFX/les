@@ -152,7 +152,10 @@ async function load(host: Host) {
     if (active !== host) return
 
     const settings = resolveLesSettings(config)
-    intakeUrl = settings.intakeUrl
+    // BroJS caches develop for 30 days. Keep pinned versions and other CDNs intact.
+    intakeUrl = settings.intakeUrl === 'https://static.brojs.ru/meetings-intake/develop/index.js'
+      ? settings.intakeUrl + '?build=20261212.2'
+      : settings.intakeUrl
     const intake = await system.import<Partial<HostedIntake>>(intakeUrl)
     if (active !== host) return
     if (typeof intake?.mountHosted !== 'function' || typeof intake?.unmount !== 'function') {
