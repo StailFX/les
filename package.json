@@ -10,6 +10,7 @@
     "dev": "vite --port 5173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
+    "test:fire": "node --test tests/fire.browser.cjs",
     "build:prod": "vite build",
     "build": "npm run build:prod"
   },
@@ -18,12 +19,13 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "vite": "7.3.8",
-    "jest": "29.7.0",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
-    "systemjs": "6.15.1"
+    "jest": "29.7.0",
+    "playwright": "1.66.0",
+    "systemjs": "6.15.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
   },
-  "description": "Изолированная проверка Vite / Fire.app для Реплики"
+  "description": "Хост рабочего пространства «Реплика» для Fire.app"
 }
