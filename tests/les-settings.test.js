@@ -163,3 +163,24 @@ test('leaves API, child URLs and flags to intake when Fire has no Les settings',
   expect(resolveLesSettings(fire({ config, features }))).toEqual(defaults)
   expect(resolveLesSettings()).toEqual(defaults)
 })
+
+test('intakeVersion selects the shell build on the CDN before les.module.intake', () => {
+  const config = { 'les.module.intake': 'https://static.brojs.ru/meetings-intake/v1.2.0/index.js' }
+  const on = { les: { intakeVersion: { on: true, key: 'intakeVersion', value: 'v1.3.0' } } }
+  expect(resolveLesSettings(fire({ config, features: on })).intakeUrl)
+    .toBe('https://static.brojs.ru/meetings-intake/v1.3.0/index.js')
+  const legacy = { Les: { intakeVersion: { on: true, key: 'intakeVersion', value: 'v1.3.1' } } }
+  expect(resolveLesSettings(fire({ features: legacy })).intakeUrl)
+    .toBe('https://static.brojs.ru/meetings-intake/v1.3.1/index.js')
+})
+
+test.each([
+  [{ on: false, key: 'intakeVersion', value: 'v1.3.0' }],
+  [{ on: true, key: 'boardVersion', value: 'v1.3.0' }],
+  [{ on: true, key: 'intakeVersion', value: '../x' }],
+  ['v1.3.0/../../evil'],
+])('ignores a disabled, mismatched or unsafe intakeVersion %j', feature => {
+  const config = { 'les.module.intake': 'https://static.brojs.ru/meetings-intake/v1.2.0/index.js' }
+  expect(resolveLesSettings(fire({ config, features: { les: { intakeVersion: feature } } })).intakeUrl)
+    .toBe('https://static.brojs.ru/meetings-intake/v1.2.0/index.js')
+})

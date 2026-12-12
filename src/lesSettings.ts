@@ -163,7 +163,10 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
 
   const cdn = cdnBase(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = firstValid(namespace => apiUrl(readConfig(namespace, 'api')))
-  const intakeUrl = firstValid(namespace => moduleUrl(cdn, 'intake', readConfig(namespace, 'module.intake')))
+  const intakeUrl = firstValid(namespace => {
+    const version = safeVersion(featureValue(readFeature(namespace, 'intakeVersion'), 'intakeVersion', undefined))
+    return version ? cdnEntry(cdn, 'intake', version) : moduleUrl(cdn, 'intake', readConfig(namespace, 'module.intake'))
+  })
   const moduleUrls: NonNullable<HostedOptions['moduleUrls']> = {}
   const featureFlags: NonNullable<HostedOptions['featureFlags']> = {}
   for (const app of CHILD_APPS) {

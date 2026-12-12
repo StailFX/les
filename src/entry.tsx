@@ -90,12 +90,10 @@ function loadingView() {
   return view
 }
 
-function errorView(message: string, retry: () => void) {
+function errorView(message: string, hintText: string, retry: () => void) {
   const text = el('p', { margin: '0', fontSize: '16px', lineHeight: '24px', fontWeight: '600' }, [message])
   text.setAttribute('role', 'alert')
-  const hint = el('p', { margin: '0', fontSize: '14px', lineHeight: '20px', color: '#4b5b50' }, [
-    'Проверьте подключение к интернету и попробуйте ещё раз.',
-  ])
+  const hint = el('p', { margin: '0', fontSize: '14px', lineHeight: '20px', color: '#4b5b50' }, [hintText])
   const button = el(
     'button',
     { justifySelf: 'start', minHeight: '40px', padding: '0 18px', border: '0', borderRadius: '10px', background: PINE, color: '#fff', font: 'inherit', fontWeight: '600', cursor: 'pointer' },
@@ -125,14 +123,18 @@ export function unmount() {
   host.frame.remove()
 }
 
-function releaseIntake(host: Host) {
-  const intake = host.intake
-  host.intake = undefined
+function unmountQuietly(intake: HostedIntake | undefined) {
   try {
     intake?.unmount()
   } catch {
     // The host can still discard the failed module's outlet.
   }
+}
+
+function releaseIntake(host: Host) {
+  const intake = host.intake
+  host.intake = undefined
+  unmountQuietly(intake)
 }
 
 async function load(host: Host) {
@@ -142,6 +144,7 @@ async function load(host: Host) {
   const system = window.System
   let intakeUrl: string | undefined
   let message = 'Не удалось загрузить рабочее пространство.'
+  let hint = 'Проверьте подключение к интернету и попробуйте ещё раз.'
 
   try {
     if (!system) throw new Error('SystemJS unavailable')
@@ -153,20 +156,28 @@ async function load(host: Host) {
     const intake = await system.import<Partial<HostedIntake>>(intakeUrl)
     if (active !== host) return
     if (typeof intake?.mountHosted !== 'function' || typeof intake?.unmount !== 'function') {
-      message = 'Текущая версия рабочего пространства несовместима с Les.'
+      message = 'Текущая версия рабочего пространства несовместима с этой страницей.'
+      hint = 'Попробуйте обновить страницу немного позже.'
       throw new Error('Hosted intake exports unavailable')
     }
 
-    host.intake = { mountHosted: intake.mountHosted, unmount: intake.unmount }
+    const hosted: HostedIntake = { mountHosted: intake.mountHosted, unmount: intake.unmount }
+    host.intake = hosted
     host.frame.append(outlet)
     // Skeleton stays visible on top of the outlet until intake has painted.
     Object.assign(loading.style, { position: 'absolute', inset: '0', zIndex: '1', background: SHELL_BACKGROUND })
-    await host.intake.mountHosted(outlet, settings.hosted)
+    try {
+      await hosted.mountHosted(outlet, settings.hosted)
+    } finally {
+      // Fire left the route while intake was still mounting: intake may have
+      // created its root after our unmount() ran, so release it once more.
+      if (active !== host) unmountQuietly(hosted)
+    }
     if (active === host) loading.remove()
   } catch {
     if (active !== host) return
     releaseIntake(host)
     if (intakeUrl) system?.delete?.(intakeUrl)
-    host.frame.replaceChildren(errorView(message, () => void load(host)))
+    host.frame.replaceChildren(errorView(message, hint, () => void load(host)))
   }
 }

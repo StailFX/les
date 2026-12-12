@@ -148,7 +148,7 @@ test('real Fire retries a rejected import and an incompatible intake module', as
   await page.getByText('Не удалось загрузить рабочее пространство.', { exact: true }).waitFor()
   const retry = page.getByRole('button', { name: 'Повторить загрузку' })
   await retry.click()
-  await page.getByText('Текущая версия рабочего пространства несовместима с Les.', { exact: true }).waitFor()
+  await page.getByText('Текущая версия рабочего пространства несовместима с этой страницей.', { exact: true }).waitFor()
   await retry.click()
   await page.getByText('Hosted intake').waitFor()
   assert.equal(requests, 3)
