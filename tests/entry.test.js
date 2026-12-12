@@ -126,7 +126,7 @@ test('an incompatible intake shows its own hint, not the network one', async () 
   expect(text).toContain('несовместима с этой страницей')
   expect(text).toContain('Попробуйте обновить страницу немного позже.')
   expect(text).not.toContain('подключение к интернету')
-  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js?build=20261212.2')
+  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js?build=20261212.3')
   entry.unmount()
 })
 
