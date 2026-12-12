@@ -8,7 +8,7 @@ const origin = 'http://127.0.0.1:4173'
 const cdn = 'https://static.brojs.ru'
 const fireUrl = `${cdn}/fire.app/1.8.4/index.js`
 const settingsUrl = 'https://brojs.ru/virtual-module.js'
-const defaultIntakeUrl = `${cdn}/meetings-intake/develop/index.js?build=20261212.3`
+const defaultIntakeUrl = `${cdn}/meetings-intake/develop/index.js?build=20261212.4`
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
 let browser
