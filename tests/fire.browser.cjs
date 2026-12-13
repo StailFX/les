@@ -8,7 +8,7 @@ const origin = 'http://127.0.0.1:4173'
 const cdn = 'https://static.brojs.ru'
 const fireUrl = `${cdn}/fire.app/1.8.4/index.js`
 const settingsUrl = 'https://brojs.ru/virtual-module.js'
-const defaultIntakeUrl = `${cdn}/meetings-intake/develop/index.js?build=20261213.5`
+const defaultIntakeUrl = `${cdn}/meetings-intake/develop/index.js?build=20261213.6`
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
 let browser
@@ -164,9 +164,24 @@ test('real Fire cancels a late import after navigating to a different app', asyn
     await unblock
     await js(route, { body: hostedModule })
   })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto(`${origin}/les`)
   await page.getByText('Загрузка рабочего пространства…').waitFor()
   await requested
+  const indicator = page.locator('.les-loading-indicator')
+  assert.equal(await page.getByRole('status').textContent(), 'Загрузка рабочего пространства…')
+  assert.equal(await indicator.evaluate(node => Math.min(...node.getAnimations().map(animation =>
+    animation.effect.getTiming().delay
+  ))), 180)
+  await page.waitForFunction(() => {
+    const style = getComputedStyle(document.querySelector('.les-loading-indicator'))
+    return Number(style.opacity) > 0 && new DOMMatrix(style.transform).m41 > 0
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.deepEqual(await indicator.evaluate(node => {
+    const style = getComputedStyle(node)
+    return [style.height, style.transform, style.opacity]
+  }), ['2px', 'none', '0.6'])
   await navigateWithFire(page, '/meetings-intake')
   await page.getByText('Standalone intake').waitFor()
   finishImport()
