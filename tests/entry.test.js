@@ -79,6 +79,29 @@ test('BroJS develop uses a release key to avoid reusing a stale shell', async ()
   entry.unmount()
 })
 
+test('pending import shows a status and a thin indicator without placeholder cards', async () => {
+  const pending = deferred()
+  const entry = setup(pending.promise)
+  const element = new FakeNode('div')
+  const done = entry.mount(entry.default.default, element)
+  await flush()
+
+  const frame = element.children[0]
+  expect(frame.style.background).toBe('#f4f6f0')
+  const loading = frame.children[0]
+  const status = loading.children.find(node => node.attributes.role === 'status')
+  expect(status.textContent).toBe('Загрузка рабочего пространства…')
+  const indicator = loading.children.find(node => node.attributes['aria-hidden'] === 'true')
+  expect(indicator.style.height).toBe('2px')
+  expect(indicator.children).toHaveLength(0)
+  expect(loading.children.filter(node => node.tag !== 'style')).toEqual([status, indicator])
+
+  pending.resolve({ mountHosted: jest.fn(), unmount: jest.fn() })
+  await done
+  expect(loading.parent).toBeUndefined()
+  entry.unmount()
+})
+
 test('unmount during a pending mountHosted unmounts intake again once it resolves', async () => {
   const mounting = deferred()
   const roots = new Set()
@@ -105,7 +128,7 @@ test('unmount during a pending mountHosted unmounts intake again once it resolve
   expect(roots.size).toBe(0)
 })
 
-test('a completed mount removes the skeleton and keeps intake mounted', async () => {
+test('a completed mount removes the loading status and keeps intake mounted', async () => {
   const intake = { mountHosted: jest.fn(async () => {}), unmount: jest.fn() }
   const entry = setup(intake)
   const element = new FakeNode('div')
@@ -126,7 +149,7 @@ test('an incompatible intake shows its own hint, not the network one', async () 
   expect(text).toContain('несовместима с этой страницей')
   expect(text).toContain('Попробуйте обновить страницу немного позже.')
   expect(text).not.toContain('подключение к интернету')
-  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js?build=20261213.5')
+  expect(window.System.delete).toHaveBeenCalledWith('https://static.brojs.ru/meetings-intake/develop/index.js?build=20261213.6')
   entry.unmount()
 })
 
