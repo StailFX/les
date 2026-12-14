@@ -27,7 +27,16 @@ test('reads Fire config and feature objects without supplying unconfigured intak
         board: 'https://static.brojs.ru/meetings-board/f4-v2/index.js',
         followup: 'https://static.brojs.ru/meetings-followup/v1.2.0/index.js',
       },
-      featureFlags: { aiParse: false, followup: true, demoSeed: false, landing: true, auth: false },
+      featureFlags: {
+        agenda: false,
+        aiParse: false,
+        followup: true,
+        monetization: false,
+        trackerCopy: false,
+        demoSeed: false,
+        landing: true,
+        auth: false,
+      },
       appConfig: {
         workspaceName: 'Реплика Продукт',
         defaultTimezone: 'Europe/Moscow',
@@ -67,7 +76,13 @@ test('uses valid lowercase les overrides before legacy Les ones and preserves ex
         board: '/modules/board/index.js',
         protocol: 'https://static.brojs.ru/meetings-protocol/v1.2.0/index.js',
       },
-      featureFlags: { agenda: false },
+      featureFlags: {
+        agenda: false,
+        followup: false,
+        aiParse: false,
+        monetization: false,
+        trackerCopy: false,
+      },
       appConfig: { workspaceName: 'Лес', teamPrice: 1990 },
     })
 })
@@ -77,8 +92,34 @@ test.each([
 ])('forwards the %s feature flag', key => {
   const on = resolveLesSettings(fire({ features: { les: { [key]: { on: true, key, value: 'true' } } } }))
   const off = resolveLesSettings(fire({ features: { Les: { [key]: { on: false, key, value: 'true' } } } }))
-  expect(on.hosted.featureFlags).toEqual({ [key]: true })
-  expect(off.hosted.featureFlags).toEqual({ [key]: false })
+  expect(on.hosted.featureFlags[key]).toBe(true)
+  expect(off.hosted.featureFlags[key]).toBe(false)
+})
+
+test('treats product features omitted from the BroJS les map as disabled (unchecked checkboxes)', () => {
+  const partial = resolveLesSettings(fire({
+    features: {
+      les: {
+        followup: { on: true, key: 'followup', value: 'true' },
+        aiParse: { on: true, key: 'aiParse', value: 'true' },
+      },
+    },
+  }))
+  expect(partial.hosted.featureFlags).toEqual({
+    agenda: false,
+    followup: true,
+    aiParse: true,
+    monetization: false,
+    trackerCopy: false,
+  })
+  const allUnchecked = resolveLesSettings(fire({ features: { les: {} } }))
+  expect(allUnchecked.hosted.featureFlags).toEqual({
+    agenda: false,
+    followup: false,
+    aiParse: false,
+    monetization: false,
+    trackerCopy: false,
+  })
 })
 
 test('builds CDN URLs from the BroJS baseUrl', () => {
