@@ -12,6 +12,7 @@ const FEATURE_KEYS = [
   'landing',
   'auth',
 ] as const
+const PRODUCT_FEATURE_KEYS = new Set<FeatureKey>(['agenda', 'followup', 'aiParse', 'monetization', 'trackerCopy'])
 const PROVIDERS = ['gigachat', 'deterministic'] as const
 
 type ChildApp = (typeof CHILD_APPS)[number]
@@ -177,9 +178,14 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
     })
     if (url !== undefined) moduleUrls[app] = url
   }
+  const hasLesFeatureMap = NAMESPACES.some(namespace => {
+    const map = config?.getFeatures?.(namespace)
+    return Boolean(map && typeof map === 'object' && !Array.isArray(map))
+  })
   for (const key of FEATURE_KEYS) {
     const flag = firstValid(namespace => booleanFeature(readFeature(namespace, key), key))
     if (flag !== undefined) featureFlags[key] = flag
+    else if (hasLesFeatureMap && PRODUCT_FEATURE_KEYS.has(key)) featureFlags[key] = false
   }
   const appConfig: AppConfig = {}
   for (const key of Object.keys(APP_CONFIG_READERS) as (keyof AppConfig)[]) {

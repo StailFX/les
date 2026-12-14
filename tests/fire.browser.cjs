@@ -112,7 +112,16 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
         board: `${cdn}/meetings-board/f4-v2/index.js`,
         followup: `${cdn}/meetings-followup/v1.2.0/index.js`,
       },
-      featureFlags: { aiParse: false, followup: true, demoSeed: false, landing: true, auth: false },
+      featureFlags: {
+        agenda: false,
+        aiParse: false,
+        followup: true,
+        monetization: false,
+        trackerCopy: false,
+        demoSeed: false,
+        landing: true,
+        auth: false,
+      },
       appConfig: {
         workspaceName: 'Реплика Продукт',
         defaultTimezone: 'Europe/Moscow',
