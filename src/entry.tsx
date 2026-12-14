@@ -1,6 +1,7 @@
 import { resolveLesSettings, type FireSettings, type HostedOptions } from './lesSettings'
 
 export const FIRE_SETTINGS_URL = 'https://brojs.ru/virtual-module.js'
+export const DEVELOP_SESSION_BUILD = String(Date.now())
 
 type Loader = {
   import<T>(url: string): Promise<T>
@@ -133,9 +134,9 @@ async function load(host: Host) {
     if (active !== host) return
 
     const settings = resolveLesSettings(config)
-    // BroJS caches develop for 30 days. Keep pinned versions and other CDNs intact.
+    // BroJS caches develop for 30 days. Bust develop once per page load while keeping pinned versions intact.
     intakeUrl = settings.intakeUrl === 'https://static.brojs.ru/meetings-intake/develop/index.js'
-      ? settings.intakeUrl + '?build=20261213.6'
+      ? `${settings.intakeUrl}?build=${DEVELOP_SESSION_BUILD}`
       : settings.intakeUrl
     const intake = await system.import<Partial<HostedIntake>>(intakeUrl)
     if (active !== host) return

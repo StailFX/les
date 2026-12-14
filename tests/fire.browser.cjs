@@ -8,7 +8,7 @@ const origin = 'http://127.0.0.1:4173'
 const cdn = 'https://static.brojs.ru'
 const fireUrl = `${cdn}/fire.app/1.8.4/index.js`
 const settingsUrl = 'https://brojs.ru/virtual-module.js'
-const defaultIntakeUrl = `${cdn}/meetings-intake/develop/index.js?build=20261213.6`
+const defaultIntakePattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/develop\/index\.js\?build=\d+$/
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
 let browser
@@ -139,7 +139,7 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
 test('real Fire retries a rejected import and an incompatible intake module', async t => {
   const page = await openPage(t, { config: { 'Les.module.intake': 'https://unapproved.example/intake.js' } })
   let requests = 0
-  await page.route(defaultIntakeUrl, route => {
+  await page.route(defaultIntakePattern, route => {
     requests++
     if (requests === 1) return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } })
     return js(route, { body: requests === 2 ? standaloneModule : hostedModule })
@@ -159,7 +159,9 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   const { promise: requested, resolve: onRequest } = Promise.withResolvers()
   const { promise: unblock, resolve: finishImport } = Promise.withResolvers()
   t.after(finishImport)
-  await page.route(defaultIntakeUrl, async route => {
+  let requestedUrl
+  await page.route(defaultIntakePattern, async route => {
+    requestedUrl = route.request().url()
     onRequest()
     await unblock
     await js(route, { body: hostedModule })
@@ -185,7 +187,7 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   await navigateWithFire(page, '/meetings-intake')
   await page.getByText('Standalone intake').waitFor()
   finishImport()
-  await page.evaluate(url => window.System.import(url).then(() => null), defaultIntakeUrl)
+  await page.evaluate(url => window.System.import(url).then(() => null), requestedUrl)
   assert.deepEqual(await page.evaluate(() => window.intakeEvents), [])
   assert.equal(await page.getByText('Hosted intake').count(), 0)
 
