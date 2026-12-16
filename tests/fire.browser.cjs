@@ -214,7 +214,12 @@ test('hosted intake loads its four real sections using the Les settings', { skip
     'Les.module.board': '/modules/board/v1.2.0/index.js',
     'Les.module.followup': '/modules/followup/v1.2.0/index.js',
   }
-  const page = await openPage(t, { config, features: { Les: { agenda: { on: false, key: 'agenda' } } } }, {
+  // A product flag missing from a configured Les map is disabled.
+  const features = { Les: {
+    agenda: { on: false, key: 'agenda' },
+    followup: { on: true, key: 'followup', value: 'true' },
+  } }
+  const page = await openPage(t, { config, features }, {
     path: join(intakeDist, 'index.js'),
   })
   await page.route(config['Les.module.intake'], route => js(route, { path: join(intakeDist, 'index.js') }))
@@ -253,4 +258,34 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   await page.reload()
   await page.locator('.rs-remote-wrap').getByRole('heading', { name: /Сводка/ }).first().waitFor()
   assert.equal(page.url(), `${origin}/les?keep=1#/followup`)
+})
+
+test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async t => {
+  const config = { 'Les.api': '/les-api', 'Les.module.intake': fixture.config['les.module.intake'] }
+  const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
+  const bundle = { path: join(intakeDist, 'index.js') }
+  const page = await openPage(t, { config, features }, bundle)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route(config['Les.module.intake'], route => js(route, bundle))
+  await page.route(origin + '/les-api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/les-api/session') return route.fulfill({ json: { mode: 'team' } })
+    if (path === '/les-api/auth/me') return route.fulfill({ status: 401, json: { detail: 'Войдите' } })
+    errors.push(path)
+    return route.abort()
+  })
+  await page.goto(origin + '/les')
+  await page.getByRole('heading', { name: 'Встреча прошла. Что дальше?' }).waitFor()
+  await page.getByRole('button', { name: 'Показать повестку' }).click()
+  await page.getByText('Осталось 15 минут', { exact: true }).waitFor()
+  assert.equal(page.url(), origin + '/les')
+  await page.locator('footer').getByRole('button', { name: 'Создать команду' }).click()
+  await page.locator('input[name=teamName]').waitFor()
+  assert.equal(new URL(page.url()).hash, '#/register')
+  await page.goBack()
+  await page.locator('header').getByRole('button', { name: 'Войти' }).click()
+  await page.locator('input[name=email]').waitFor()
+  assert.equal(new URL(page.url()).hash, '#/login')
+  assert.deepEqual(errors, [])
 })
