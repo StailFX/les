@@ -119,6 +119,20 @@ function releaseIntake(host: Host) {
   unmountQuietly(intake)
 }
 
+// Only warm the connection. Intake owns credentials, retries and the session request.
+function warmApiConnection(loading: HTMLElement, apiBaseUrl?: string) {
+  if (!apiBaseUrl?.startsWith('https://')) return
+  const sandbox = new URLSearchParams(window.location.search).get('sandbox')
+  const origin = new URL(apiBaseUrl).origin
+  if (sandbox === '1' || sandbox === 'true' || origin === window.location.origin) return
+
+  const link = document.createElement('link')
+  link.rel = 'preconnect'
+  link.href = origin
+  link.crossOrigin = 'use-credentials'
+  loading.append(link)
+}
+
 async function load(host: Host) {
   const loading = loadingView()
   const outlet = document.createElement('div')
@@ -134,6 +148,7 @@ async function load(host: Host) {
     if (active !== host) return
 
     const settings = resolveLesSettings(config)
+    warmApiConnection(loading, settings.hosted.apiBaseUrl)
     // BroJS caches develop for 30 days. Bust develop once per page load while keeping pinned versions intact.
     intakeUrl = settings.intakeUrl === 'https://static.brojs.ru/meetings-intake/develop/index.js'
       ? `${settings.intakeUrl}?build=${DEVELOP_SESSION_BUILD}`
