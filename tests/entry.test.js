@@ -164,3 +164,35 @@ test('a failed import shows the network hint and a retry button', async () => {
   expect(element.textContent).toContain('Повторить загрузку')
   entry.unmount()
 })
+
+test.each([
+  ['https://replica.readmepls.ru/api/', '', true],
+  ['https://replica.readmepls.ru/api', '?sandbox=1', false],
+  ['https://replica.readmepls.ru/api', '?sandbox=true', false],
+  ['/api', '', false],
+  [undefined, '', false],
+  ['https://other.invalid/api', '', false],
+])('connection hint during import for %s %s', async (api, search, expected) => {
+  const pending = deferred()
+  const entry = setup()
+  const element = new FakeNode('div')
+  window.location = { origin: 'https://ift-1.brojs.ru', search }
+  window.System.import = url => url === entry.FIRE_SETTINGS_URL
+    ? Promise.resolve({ getConfigValue: key => key === 'Les.api' ? api : undefined })
+    : pending.promise
+  const mounted = entry.mount(entry.default.default, element)
+  await flush()
+  const frame = element.children[0]
+  const links = frame.children[0].children.filter(node => node.tag === 'link')
+  expect(links).toHaveLength(expected ? 1 : 0)
+  if (expected) {
+    expect(links[0]).toMatchObject({
+      rel: 'preconnect', href: 'https://replica.readmepls.ru', crossOrigin: 'use-credentials',
+    })
+  }
+  pending.resolve({ mountHosted: jest.fn(), unmount: jest.fn() })
+  await mounted
+  expect(frame.children).toHaveLength(1)
+  expect(frame.children[0].children).toHaveLength(0)
+  entry.unmount()
+})
