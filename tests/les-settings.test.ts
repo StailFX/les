@@ -1,15 +1,7 @@
-const { readFileSync } = require('node:fs')
-const { resolve } = require('node:path')
-const ts = require('typescript')
-const fixture = require('./fixtures/fire-settings.json')
+import { resolveLesSettings, type FireSettings } from '../src/lesSettings'
+import fixture from './fixtures/fire-settings.json'
 
-const source = readFileSync(resolve(__dirname, '../src/lesSettings.ts'), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } })
-const moduleUnderTest = { exports: {} }
-new Function('exports', outputText)(moduleUnderTest.exports)
-const { resolveLesSettings } = moduleUnderTest.exports
-
-function fire({ config = {}, features = {} } = {}) {
+function fire({ config = {}, features = {} }: { config?: Record<string, unknown>; features?: Record<string, Record<string, unknown>> } = {}): FireSettings {
   return {
     getConfigValue: key => config[key],
     getFeatureValue: (app, key) => features[app]?.[key],
@@ -69,7 +61,7 @@ test('uses valid lowercase les overrides before legacy Les ones and preserves ex
     les: { agenda: { on: false, key: 'agenda' } },
     Les: { agenda: true, boardVersion: 'fallback', protocolVersion: 'v1.2.0' },
   }
-  expect(resolveLesSettings({ getConfigValue: key => config[key], getFeatures: app => features[app] }).hosted)
+  expect(resolveLesSettings(fire({ config, features })).hosted)
     .toEqual({
       apiBaseUrl: '/api',
       moduleUrls: {
@@ -92,8 +84,8 @@ test.each([
 ])('forwards the %s feature flag', key => {
   const on = resolveLesSettings(fire({ features: { les: { [key]: { on: true, key, value: 'true' } } } }))
   const off = resolveLesSettings(fire({ features: { Les: { [key]: { on: false, key, value: 'true' } } } }))
-  expect(on.hosted.featureFlags[key]).toBe(true)
-  expect(off.hosted.featureFlags[key]).toBe(false)
+  expect(on.hosted.featureFlags).toMatchObject({ [key]: true })
+  expect(off.hosted.featureFlags).toMatchObject({ [key]: false })
 })
 
 test('treats product features omitted from the BroJS les map as disabled (unchecked checkboxes)', () => {
@@ -163,7 +155,7 @@ test('ignores a disabled or mismatched version feature and falls back to the con
     '../develop',
   ]) {
     const settings = resolveLesSettings(fire({ config, features: { Les: { boardVersion: feature } } }))
-    expect(settings.hosted.moduleUrls.board).toBe('/modules/board/index.js')
+    expect(settings.hosted.moduleUrls?.board).toBe('/modules/board/index.js')
   }
 })
 
