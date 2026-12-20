@@ -8,9 +8,9 @@
   },
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p tsconfig.browser.json",
     "test": "jest --runInBand --coverage",
-    "test:fire": "node --test tests/fire.browser.cjs",
+    "test:fire": "node --test tests/fire.browser.cts",
     "build:prod": "vite build",
     "build": "npm run build:prod",
     "test:coverage": "jest --runInBand --coverage"

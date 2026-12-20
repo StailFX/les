@@ -12,7 +12,7 @@ const defaultIntakePattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/dev
 const intakeAssetPattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/[^/]+\/assets\/([^/?#]+)(?:[?#].*)?$/
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
-let browser
+let browser: any
 
 const hostedModule = `System.register([], function (exports) {
   let outlet
@@ -54,7 +54,7 @@ after(async () => {
   await browser?.close()
 })
 
-async function openPage(t, settings = {}, standalone = { body: standaloneModule }) {
+async function openPage(t: any, settings: any = {}, standalone: any = { body: standaloneModule }) {
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(10_000)
@@ -86,7 +86,7 @@ async function openPage(t, settings = {}, standalone = { body: standaloneModule 
   return page
 }
 
-function js(route, payload) {
+function js(route: any, payload: any) {
   return route.fulfill({
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
@@ -94,7 +94,7 @@ function js(route, payload) {
   })
 }
 
-async function routeIntakeDist(page, intakeUrl) {
+async function routeIntakeDist(page: any, intakeUrl: string) {
   await page.route(intakeUrl, route => js(route, { path: join(intakeDist, 'index.js') }))
   await page.route(intakeAssetPattern, route => {
     const match = intakeAssetPattern.exec(route.request().url())
@@ -111,7 +111,7 @@ async function routeIntakeDist(page, intakeUrl) {
   })
 }
 
-function navigateWithFire(page, path) {
+function navigateWithFire(page: any, path: string) {
   return page.evaluate(async ({ path, settingsUrl }) => {
     await window.fireReady
     const settings = await window.System.import(settingsUrl)
@@ -285,7 +285,7 @@ test('hosted intake loads its four real sections using the Les settings', { skip
     path: join(intakeDist, 'index.js'),
   })
   await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
-  const requests = []
+  const requests: string[] = []
   for (const app of ['protocol', 'board', 'followup']) {
     await page.route(`${cdn}/meetings-${app}/${config[`les.${app}Version`]}/index.js`, async route => {
       requests.push(app)
@@ -293,7 +293,7 @@ test('hosted intake loads its four real sections using the Les settings', { skip
       await route.fulfill({ response })
     })
   }
-  const apiRequests = []
+  const apiRequests: string[] = []
   await page.route(`${origin}/les-api/**`, route => {
     const path = new URL(route.request().url()).pathname
     apiRequests.push(path)
@@ -322,15 +322,15 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   assert.equal(page.url(), `${origin}/les?keep=1#/followup`)
 })
 
-test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async t => {
+test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async (t: any) => {
   const config = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
   const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
   const bundle = { path: join(intakeDist, 'index.js') }
   const page = await openPage(t, { config, features }, bundle)
-  const errors = []
-  page.on('pageerror', error => errors.push(error.message))
+  const errors: string[] = []
+  page.on('pageerror', (error: any) => errors.push(error.message))
   await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
-  await page.route(origin + '/les-api/**', route => {
+  await page.route(origin + '/les-api/**', (route: any) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/les-api/session') return route.fulfill({ json: { mode: 'team' } })
     if (path === '/les-api/auth/me') return route.fulfill({ status: 401, json: { detail: 'Войдите' } })

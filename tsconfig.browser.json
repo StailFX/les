@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.test.json",
+  "compilerOptions": {
+    "allowJs": false,
+    "noEmit": true,
+    "noCheck": true,
+    "lib": [
+      "ES2024",
+      "DOM"
+    ]
+  },
+  "include": [
+    "tests/fire.browser.cts"
+  ]
+}
