@@ -168,19 +168,27 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
 
   const cdn = cdnBase(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = firstValid(namespace => apiUrl(readConfig(namespace, 'api')))
-  const intakeUrl = firstValid(namespace => {
-    const version = safeVersion(featureValue(readFeature(namespace, 'intakeVersion'), 'intakeVersion', undefined))
-    return version ? cdnEntry(cdn, 'intake', version) : moduleUrl(cdn, 'intake', readConfig(namespace, 'module.intake'))
-  })
+  // A pinned feature version is authoritative across both supported Fire
+  // namespaces.  Configured module paths are used only when no version is
+  // pinned, and every hosted app receives a deterministic develop fallback.
+  const resolveModule = (app: App, versionKey: string, configKey: string): string => {
+    for (const namespace of NAMESPACES) {
+      const version = safeVersion(featureValue(readFeature(namespace, versionKey), versionKey, undefined))
+      if (version) return cdnEntry(cdn, app, version)
+    }
+    for (const namespace of NAMESPACES) {
+      const url = moduleUrl(cdn, app, readConfig(namespace, configKey))
+      if (url !== undefined) return url
+    }
+    return cdnEntry(cdn, app, 'develop')
+  }
+
+  const intakeUrl = resolveModule('intake', 'intakeVersion', 'module.intake')
   const moduleUrls: NonNullable<HostedOptions['moduleUrls']> = {}
   const featureFlags: NonNullable<HostedOptions['featureFlags']> = {}
   for (const app of CHILD_APPS) {
     const key = `${app}Version`
-    const url = firstValid(namespace => {
-      const version = safeVersion(featureValue(readFeature(namespace, key), key, undefined))
-      return version ? cdnEntry(cdn, app, version) : moduleUrl(cdn, app, readConfig(namespace, `module.${app}`))
-    })
-    if (url !== undefined) moduleUrls[app] = url
+    moduleUrls[app] = resolveModule(app, key, `module.${app}`)
   }
   const hasLesFeatureMap = NAMESPACES.some(namespace => {
     const map = config?.getFeatures?.(namespace)
@@ -199,7 +207,7 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
   }
 
   return {
-    intakeUrl: intakeUrl ?? cdnEntry(cdn, 'intake', 'develop'),
+    intakeUrl,
     hosted: { apiBaseUrl, moduleUrls, featureFlags, appConfig },
   }
 }

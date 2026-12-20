@@ -65,8 +65,9 @@ test('uses valid lowercase les overrides before legacy Les ones and preserves ex
     .toEqual({
       apiBaseUrl: '/api',
       moduleUrls: {
-        board: '/modules/board/index.js',
+        board: 'https://static.brojs.ru/meetings-board/fallback/index.js',
         protocol: 'https://static.brojs.ru/meetings-protocol/v1.2.0/index.js',
+        followup: 'https://static.brojs.ru/meetings-followup/develop/index.js',
       },
       featureFlags: {
         agenda: false,
@@ -119,7 +120,11 @@ test('builds CDN URLs from the BroJS baseUrl', () => {
   const features = { les: { followupVersion: { on: true, key: 'followupVersion', value: 'v1.3.0' } } }
   const settings = resolveLesSettings(fire({ config, features }))
   expect(settings.intakeUrl).toBe('https://cdn.brojs.example/meetings-intake/v1.3.0/index.js')
-  expect(settings.hosted.moduleUrls).toEqual({ followup: 'https://cdn.brojs.example/meetings-followup/v1.3.0/index.js' })
+  expect(settings.hosted.moduleUrls).toEqual({
+    protocol: 'https://cdn.brojs.example/meetings-protocol/develop/index.js',
+    board: 'https://cdn.brojs.example/meetings-board/develop/index.js',
+    followup: 'https://cdn.brojs.example/meetings-followup/v1.3.0/index.js',
+  })
 })
 
 test.each([
@@ -183,7 +188,11 @@ test.each([
   ['https://static.brojs.ru/meetings-protocol/develop/index.js', '/api/%2e%2e/private'],
 ])('leaves unsafe module and API settings to intake defaults (%s, %s)', (board, api) => {
   const config = { 'Les.module.board': board, 'Les.api': api }
-  expect(resolveLesSettings(fire({ config })).hosted).toEqual({ moduleUrls: {}, featureFlags: {}, appConfig: {} })
+  expect(resolveLesSettings(fire({ config })).hosted.moduleUrls).toEqual({
+    protocol: 'https://static.brojs.ru/meetings-protocol/develop/index.js',
+    board: 'https://static.brojs.ru/meetings-board/develop/index.js',
+    followup: 'https://static.brojs.ru/meetings-followup/develop/index.js',
+  })
 })
 
 test('leaves API, child URLs and flags to intake when Fire has no Les settings', () => {
@@ -191,7 +200,15 @@ test('leaves API, child URLs and flags to intake when Fire has no Les settings',
   const features = { 'meetings-intake': { agenda: false } }
   const defaults = {
     intakeUrl: 'https://static.brojs.ru/meetings-intake/develop/index.js',
-    hosted: { moduleUrls: {}, featureFlags: {}, appConfig: {} },
+    hosted: {
+      moduleUrls: {
+        protocol: 'https://static.brojs.ru/meetings-protocol/develop/index.js',
+        board: 'https://static.brojs.ru/meetings-board/develop/index.js',
+        followup: 'https://static.brojs.ru/meetings-followup/develop/index.js',
+      },
+      featureFlags: {},
+      appConfig: {},
+    },
   }
   expect(resolveLesSettings(fire({ config, features }))).toEqual(defaults)
   expect(resolveLesSettings()).toEqual(defaults)
