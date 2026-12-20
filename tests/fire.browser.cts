@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict')
 const { join } = require('node:path')
 const { after, before, test } = require('node:test')
+import type { TestContext } from 'node:test'
+import type { Page, Route, Locator } from 'playwright'
 const { chromium } = require('playwright')
 const fixture = require('./fixtures/fire-settings.json')
 
@@ -12,7 +14,7 @@ const defaultIntakePattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/dev
 const intakeAssetPattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/[^/]+\/assets\/([^/?#]+)(?:[?#].*)?$/
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
-let browser: any
+let browser: { newPage(): Promise<Page>; close(): Promise<void> }
 
 const hostedModule = `System.register([], function (exports) {
   let outlet
@@ -54,7 +56,7 @@ after(async () => {
   await browser?.close()
 })
 
-async function openPage(t: any, settings: any = {}, standalone: any = { body: standaloneModule }) {
+async function openPage(t: TestContext, settings: any = {}, standalone: any = { body: standaloneModule }) {
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(10_000)
@@ -70,7 +72,7 @@ async function openPage(t: any, settings: any = {}, standalone: any = { body: st
   }
   const html = `<!doctype html><meta charset="utf-8"><div id="app"></div>
     <script src="${fireUrl}"></script><script>window.fireReady = fireapp(${JSON.stringify(fire)})</script>`
-  await page.route(`${origin}/**`, route => {
+  await page.route(`${origin}/**`, (route: Route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/les/develop/index.js') return js(route, { path: lesDist })
     if (path === '/meetings-intake/develop/index.js') return js(route, standalone)
@@ -86,7 +88,7 @@ async function openPage(t: any, settings: any = {}, standalone: any = { body: st
   return page
 }
 
-function js(route: any, payload: any) {
+function js(route: Route, payload: { path?: string; body?: string }) {
   return route.fulfill({
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
@@ -94,9 +96,9 @@ function js(route: any, payload: any) {
   })
 }
 
-async function routeIntakeDist(page: any, intakeUrl: string) {
-  await page.route(intakeUrl, route => js(route, { path: join(intakeDist, 'index.js') }))
-  await page.route(intakeAssetPattern, route => {
+async function routeIntakeDist(page: Page, intakeUrl: string) {
+  await page.route(intakeUrl, (route: Route) => js(route, { path: join(intakeDist, 'index.js') }))
+  await page.route(intakeAssetPattern, (route: Route) => {
     const match = intakeAssetPattern.exec(route.request().url())
     const asset = match?.[1]
     if (!asset || asset.includes('..')) return route.fulfill({ status: 404 })
@@ -111,22 +113,22 @@ async function routeIntakeDist(page: any, intakeUrl: string) {
   })
 }
 
-function navigateWithFire(page: any, path: string) {
+function navigateWithFire(page: Page, path: string) {
   return page.evaluate(async ({ path, settingsUrl }) => {
     await window.fireReady
-    const settings = await window.System.import(settingsUrl)
+    const settings = await window.System!.import<{ getHistory(): { push(path: string): void } }>(settingsUrl)
     settings.getHistory().push(path)
   }, { path, settingsUrl })
 }
 
-test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async t => {
+test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async (t: TestContext) => {
   const page = await openPage(t, fixture)
-  await page.route('https://static.brojs.ru/meetings-intake/v1.3.0/index.js', route => js(route, { body: hostedModule }))
+  await page.route('https://static.brojs.ru/meetings-intake/v1.3.0/index.js', (route: Route) => js(route, { body: hostedModule }))
   const firstUrl = `${origin}/les?keep=1#/sources/meeting/segments/revision`
   await page.goto(firstUrl)
   await page.getByText('Hosted intake').waitFor()
   assert.equal(page.url(), firstUrl)
-  const events = () => page.evaluate(() => window.intakeEvents)
+  const events = () => page.evaluate(() => window.intakeEvents as Array<{ type: string }>)
   assert.deepEqual(await events(), [{
     type: 'mount',
     options: {
@@ -169,10 +171,10 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
   assert.deepEqual((await events()).map(event => event.type), ['mount', 'unmount', 'mount'])
 })
 
-test('real Fire retries a rejected import and an incompatible intake module', async t => {
+test('real Fire retries a rejected import and an incompatible intake module', async (t: TestContext) => {
   const page = await openPage(t)
   let requests = 0
-  await page.route(defaultIntakePattern, route => {
+  await page.route(defaultIntakePattern, (route: Route) => {
     requests++
     if (requests === 1) return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } })
     return js(route, { body: requests === 2 ? standaloneModule : hostedModule })
@@ -187,15 +189,15 @@ test('real Fire retries a rejected import and an incompatible intake module', as
   assert.equal(requests, 3)
 })
 
-test('real Fire cancels a late import after navigating to a different app', async t => {
+test('real Fire cancels a late import after navigating to a different app', async (t: TestContext) => {
   const page = await openPage(t)
-  const { promise: requested, resolve: onRequest } = Promise.withResolvers()
-  const { promise: unblock, resolve: finishImport } = Promise.withResolvers()
-  t.after(finishImport)
-  let requestedUrl
-  await page.route(defaultIntakePattern, async route => {
+  const { promise: requested, resolve: onRequest } = Promise.withResolvers<void>()
+  const { promise: unblock, resolve: finishImport } = Promise.withResolvers<void>()
+  t.after(() => finishImport(undefined))
+  let requestedUrl = ''
+  await page.route(defaultIntakePattern, async (route: Route) => {
     requestedUrl = route.request().url()
-    onRequest()
+    onRequest(undefined)
     await unblock
     await js(route, { body: hostedModule })
   })
@@ -206,8 +208,8 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   const status = page.getByRole('status')
   assert.equal(await status.isVisible(), true)
   assert.equal(await status.textContent(), 'Открываем Реплику…')
-  const overlayStyle = await page.locator('.les-loading-card').evaluate(node => {
-    const style = getComputedStyle(node.parentElement)
+  const overlayStyle = await page.locator('.les-loading-card').evaluate((node: HTMLElement) => {
+    const style = getComputedStyle(node.parentElement!)
     return { backgroundImage: style.backgroundImage, color: style.color }
   })
   assert.ok(overlayStyle.backgroundImage.includes('radial-gradient'))
@@ -215,7 +217,7 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   assert.equal(overlayStyle.color, 'rgb(255, 255, 255)')
 
   const indicator = page.locator('.les-loading-indicator')
-  const indicatorBox = await indicator.evaluate(node => {
+  const indicatorBox = await indicator.evaluate((node: HTMLElement) => {
     const rect = node.getBoundingClientRect()
     return { top: rect.top, height: rect.height, viewportHeight: window.innerHeight }
   })
@@ -224,22 +226,22 @@ test('real Fire cancels a late import after navigating to a different app', asyn
     Math.abs(indicatorBox.top + indicatorBox.height / 2 - indicatorBox.viewportHeight / 2) < 100,
     `expected indicator near vertical center, got ${JSON.stringify(indicatorBox)}`,
   )
-  assert.equal(await indicator.evaluate(node => Math.min(...node.getAnimations().map(animation =>
-    animation.effect.getTiming().delay
+  assert.equal(await indicator.evaluate((node: HTMLElement) => Math.min(...node.getAnimations().map((animation: Animation) =>
+    animation.effect?.getTiming().delay ?? 0
   ))), 0)
   await page.waitForFunction(() => {
-    const style = getComputedStyle(document.querySelector('.les-loading-indicator'))
+    const element = document.querySelector<HTMLElement>('.les-loading-indicator'); if (!element) return false; const style = getComputedStyle(element)
     return Number(style.opacity) > 0 && new DOMMatrix(style.transform).m41 > 0
   })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  assert.deepEqual(await indicator.evaluate(node => {
+  assert.deepEqual(await indicator.evaluate((node: HTMLElement) => {
     const style = getComputedStyle(node)
     return [style.height, style.transform, style.animationName, style.opacity]
   }), ['3px', 'none', 'none', '0.72'])
   await navigateWithFire(page, '/meetings-intake')
   await page.getByText('Standalone intake').waitFor()
-  finishImport()
-  await page.evaluate(url => window.System.import(url).then(() => null), requestedUrl)
+  finishImport(undefined)
+  await page.evaluate(({ url }) => window.System!.import(url).then(() => null), { url: requestedUrl })
   assert.deepEqual(await page.evaluate(() => window.intakeEvents), [])
   assert.equal(await page.getByText('Hosted intake').count(), 0)
 
@@ -248,9 +250,9 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   assert.deepEqual(await page.evaluate(() => window.intakeEvents.map(event => event.type)), ['mount'])
 
   const boardPage = await openPage(t)
-  const { promise: unblockBoard, resolve: finishBoardImport } = Promise.withResolvers()
-  t.after(finishBoardImport)
-  await boardPage.route(defaultIntakePattern, async route => {
+  const { promise: unblockBoard, resolve: finishBoardImport } = Promise.withResolvers<void>()
+  t.after(() => finishBoardImport(undefined))
+  await boardPage.route(defaultIntakePattern, async (route: Route) => {
     await unblockBoard
     await js(route, { body: hostedModule })
   })
@@ -260,16 +262,16 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   assert.equal(await boardStatus.isVisible(), true)
   assert.equal(await boardStatus.textContent(), 'Загрузка рабочего пространства…')
   const boardOverlay = await boardPage.locator('.les-loading-card').evaluate(node => {
-    const style = getComputedStyle(node.parentElement)
+    const style = getComputedStyle(node.parentElement!)
     return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage }
   })
   assert.deepEqual(boardOverlay, { backgroundColor: 'rgb(244, 246, 240)', backgroundImage: 'none' })
-  finishBoardImport()
+  finishBoardImport(undefined)
   await boardPage.getByText('Hosted intake').waitFor()
 })
 
-test('hosted intake loads its four real sections using the Les settings', { skip: !intakeDist }, async t => {
-  const config = {
+test('hosted intake loads its four real sections using the Les settings', { skip: !intakeDist }, async (t: TestContext) => {
+  const config: Record<string, string> = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
     'les.intakeVersion': '1.7.0',
@@ -287,14 +289,14 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
   const requests: string[] = []
   for (const app of ['protocol', 'board', 'followup']) {
-    await page.route(`${cdn}/meetings-${app}/${config[`les.${app}Version`]}/index.js`, async route => {
+    await page.route(`${cdn}/meetings-${app}/${config[`les.${app}Version`]!}/index.js`, async (route: Route) => {
       requests.push(app)
       const response = await route.fetch()
       await route.fulfill({ response })
     })
   }
   const apiRequests: string[] = []
-  await page.route(`${origin}/les-api/**`, route => {
+  await page.route(`${origin}/les-api/**`, (route: Route) => {
     const path = new URL(route.request().url()).pathname
     apiRequests.push(path)
     return route.fulfill({ json: { sessionToken: 'les-fixture', meetings: [], tasks: [], questions: [], agendas: [] } })
@@ -323,12 +325,12 @@ test('hosted intake loads its four real sections using the Les settings', { skip
 })
 
 test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async (t: any) => {
-  const config = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
+  const config: Record<string, string> = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
   const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
   const bundle = { path: join(intakeDist, 'index.js') }
   const page = await openPage(t, { config, features }, bundle)
   const errors: string[] = []
-  page.on('pageerror', (error: any) => errors.push(error.message))
+  page.on('pageerror', (error: Error) => errors.push(error.message))
   await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
   await page.route(origin + '/les-api/**', (route: any) => {
     const path = new URL(route.request().url()).pathname
