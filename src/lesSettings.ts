@@ -71,6 +71,10 @@ function cdnEntry(cdn: string, app: App, version: string): string {
   return `${cdn}/meetings-${app}/${version}/index.js`
 }
 
+export function isDevelopModuleUrl(value: string, app: App): boolean {
+  return value === cdnEntry(DEFAULT_CDN, app, 'develop')
+}
+
 function moduleUrl(cdn: string, app: App, value: unknown): string | undefined {
   if (typeof value !== 'string') return
   const url = value.trim()
