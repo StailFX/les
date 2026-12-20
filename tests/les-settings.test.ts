@@ -202,3 +202,16 @@ test.each(['', '../x', 'v1.3.0/../../evil', 'https://example.org/index.js', '1.0
       .toBe('https://static.brojs.ru/meetings-intake/develop/index.js')
   },
 )
+
+test('normalizes provider values and keeps lowercase les precedence', () => {
+  const { hosted } = resolveLesSettings(fire({ config: {
+    'Les.defaultProvider': '  DETERMINISTIC ',
+    'les.defaultProvider': 'gigachat',
+  } }))
+  expect(hosted.appConfig?.defaultProvider).toBe('gigachat')
+})
+
+test('does not expose a provider when Fire supplies an unsupported value', () => {
+  const { hosted } = resolveLesSettings(fire({ config: { 'Les.defaultProvider': 'unknown' } }))
+  expect(hosted.appConfig).toEqual({})
+})
