@@ -16,6 +16,11 @@ const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
 let browser: { newPage(): Promise<Page>; close(): Promise<void> }
 
+function requireIntakeDist(): string {
+  if (!intakeDist) throw new Error('LES_INTAKE_DIST must point to a built meetings-intake dist directory')
+  return intakeDist
+}
+
 const hostedModule = `System.register([], function (exports) {
   let outlet
   const events = (window.intakeEvents ??= [])
@@ -270,7 +275,8 @@ test('real Fire cancels a late import after navigating to a different app', asyn
   await boardPage.getByText('Hosted intake').waitFor()
 })
 
-test('hosted intake loads its four real sections using the Les settings', { skip: !intakeDist }, async (t: TestContext) => {
+test('hosted intake loads its four real sections using the Les settings', async (t: TestContext) => {
+  const dist = requireIntakeDist()
   const config: Record<string, string> = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
@@ -284,7 +290,7 @@ test('hosted intake loads its four real sections using the Les settings', { skip
     followup: { on: true, key: 'followup', value: 'true' },
   } }
   const page = await openPage(t, { config, features }, {
-    path: join(intakeDist, 'index.js'),
+    path: join(dist, 'index.js'),
   })
   await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
   const requests: string[] = []
@@ -324,10 +330,11 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   assert.equal(page.url(), `${origin}/les?keep=1#/followup`)
 })
 
-test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async (t: any) => {
+test('built guest page opens the sample agenda and both access routes', async (t: TestContext) => {
+  const dist = requireIntakeDist()
   const config: Record<string, string> = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
   const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
-  const bundle = { path: join(intakeDist, 'index.js') }
+  const bundle = { path: join(dist, 'index.js') }
   const page = await openPage(t, { config, features }, bundle)
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
