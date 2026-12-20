@@ -23,6 +23,7 @@ type HostedIntake = {
 type Host = {
   frame: HTMLElement
   intake?: HostedIntake
+  cancel?: () => void
 }
 
 let active: Host | undefined
@@ -254,6 +255,7 @@ export function unmount() {
   const host = active
   active = undefined
   if (!host) return
+  host.cancel?.()
   releaseIntake(host)
   host.frame.remove()
 }
@@ -286,7 +288,24 @@ function warmApiConnection(loading: HTMLElement, apiBaseUrl?: string) {
   loading.append(link)
 }
 
-async function load(host: Host) {
+class StageTimeout extends Error {}
+
+async function bounded<T>(host: Host, stage: string, operation: Promise<T>): Promise<T> {
+  let timer: number | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new StageTimeout(`Истекло время ожидания: ${stage}.`)), 10000)
+    host.cancel = () => reject(new Error('Host unmounted'))
+  })
+  try {
+    return await Promise.race([operation, deadline])
+  } finally {
+    window.clearTimeout(timer)
+    host.cancel = undefined
+  }
+}
+
+async function load(host: Host, retry = 0) {
+  if (active !== host) return
   const dark = isGuestDarkBackdrop()
   host.frame.style.background = dark ? DARK_BACKDROP : SHELL_BACKGROUND
   host.frame.style.color = dark ? '#ffffff' : PINE
@@ -300,7 +319,7 @@ async function load(host: Host) {
 
   try {
     if (!system) throw new Error('SystemJS unavailable')
-    const config = await system.import<FireSettings>(FIRE_SETTINGS_URL).catch(() => undefined)
+    const config = await bounded(host, 'настройки Fire', system.import<FireSettings>(FIRE_SETTINGS_URL).catch(() => undefined))
     if (active !== host) return
 
     const settings = resolveLesSettings(config)
@@ -309,7 +328,14 @@ async function load(host: Host) {
     intakeUrl = isDevelopModuleUrl(settings.intakeUrl, 'intake')
       ? `${settings.intakeUrl}?build=${DEVELOP_SESSION_BUILD}`
       : settings.intakeUrl
-    const intake = await system.import<Partial<HostedIntake>>(intakeUrl)
+    // A pending SystemJS record can survive delete(). Keep the configured
+    // release path but isolate a timed-out attempt from its successor.
+    if (retry) {
+      const fresh = new URL(intakeUrl)
+      fresh.searchParams.set('retry', `${DEVELOP_SESSION_BUILD}.${retry}`)
+      intakeUrl = fresh.href
+    }
+    const intake = await bounded(host, 'загрузка Intake', system.import<Partial<HostedIntake>>(intakeUrl))
     if (active !== host) return
     if (typeof intake?.mountHosted !== 'function' || typeof intake?.unmount !== 'function') {
       message = 'Текущая версия рабочего пространства несовместима с этой страницей.'
@@ -320,24 +346,31 @@ async function load(host: Host) {
     const hosted: HostedIntake = { mountHosted: intake.mountHosted, unmount: intake.unmount }
     host.intake = hosted
     host.frame.append(outlet)
-    try {
-      await hosted.mountHosted(outlet, settings.hosted)
-    } finally {
-      // Fire left the route while intake was still mounting: intake may have
-      // created its root after our unmount() ran, so release it once more.
-      if (active !== host) unmountQuietly(hosted)
-    }
+    const mounting = hosted.mountHosted(outlet, settings.hosted)
+    await bounded(host, 'запуск Intake', Promise.resolve(mounting).finally(() => {
+      // unmount is module-wide. A retry may own the very same singleton.
+      if (host.intake !== hosted && active?.intake?.unmount !== hosted.unmount) {
+        unmountQuietly(hosted)
+      }
+    }))
     if (active === host) {
       loading.remove()
       host.frame.style.background = ''
       host.frame.style.color = ''
     }
-  } catch {
+  } catch (error) {
     if (active !== host) return
     releaseIntake(host)
-    if (intakeUrl) system?.delete?.(intakeUrl)
+    const timedOut = error instanceof StageTimeout
+    if (timedOut) message = error.message
+    try {
+      if (intakeUrl || timedOut) system?.delete?.(intakeUrl ?? FIRE_SETTINGS_URL)
+    } catch {
+      // A loader failure must not hide the retry action.
+    }
+    const nextRetry = timedOut && intakeUrl ? retry + 1 : retry
     host.frame.style.background = SHELL_BACKGROUND
     host.frame.style.color = PINE
-    host.frame.replaceChildren(errorView(message, hint, () => void load(host)))
+    host.frame.replaceChildren(errorView(message, hint, () => void load(host, nextRetry)))
   }
 }

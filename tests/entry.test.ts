@@ -128,3 +128,70 @@ test.each([
   expect(screen.getByText('Мои встречи')).toBeTruthy()
   expect(document.querySelector('link[rel=preconnect]')).toBeNull()
 })
+
+test.each(['Fire', 'import', 'mount'])('a hung %s stage offers retry and cannot replace its successor', async stage => {
+  jest.useFakeTimers()
+  try {
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const workspace = intake()
+    const stale = intake()
+    if (stage === 'Fire') {
+      load.mockReturnValueOnce(pending.then(() => settings))
+    } else {
+      load.mockResolvedValueOnce(settings)
+      if (stage === 'import') load.mockReturnValueOnce(pending.then(() => stale))
+      else {
+        workspace.mountHosted.mockImplementationOnce(async element => {
+          await pending
+          element.textContent = 'Старая попытка'
+        })
+        load.mockResolvedValueOnce(workspace)
+      }
+    }
+    const ready = start()
+    await jest.advanceTimersByTimeAsync(10000)
+    expect(screen.getByRole('alert').textContent).toContain(stage === 'Fire' ? 'Fire' : 'Intake')
+    await ready
+    expect(evict).toHaveBeenCalledWith(stage === 'Fire' ? FIRE_SETTINGS_URL : pinned)
+    load.mockResolvedValueOnce(settings).mockResolvedValueOnce(workspace)
+    fireEvent.click(screen.getByRole('button', { name: /повторить/i }))
+    await jest.advanceTimersByTimeAsync(0)
+    const current = screen.getByText('Мои встречи')
+    if (stage !== 'Fire') expect(load.mock.calls.at(-1)?.[0]).not.toBe(pinned)
+    const calls = load.mock.calls.length
+    finish()
+    await jest.advanceTimersByTimeAsync(10000)
+    expect(load).toHaveBeenCalledTimes(calls)
+    expect(stale.mountHosted).not.toHaveBeenCalled()
+    expect(screen.queryByText('Старая попытка')).toBeNull()
+    expect(screen.getByText('Мои встречи')).toBe(current)
+    expect(workspace.unmount).toHaveBeenCalledTimes(stage === 'mount' ? 1 : 0)
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('a late mount releases its own instance when retry uses a different module', async () => {
+  jest.useFakeTimers()
+  try {
+    const old = intake()
+    let finish!: () => void
+    old.mountHosted.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    const current = intake()
+    load.mockResolvedValueOnce(settings).mockResolvedValueOnce(old)
+      .mockResolvedValueOnce(settings).mockResolvedValueOnce(current)
+    void start()
+    await jest.advanceTimersByTimeAsync(10000)
+    expect(old.unmount).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /повторить/i }))
+    await jest.advanceTimersByTimeAsync(0)
+    finish()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(old.unmount).toHaveBeenCalledTimes(2)
+    expect(current.unmount).not.toHaveBeenCalled()
+    screen.getByText('Мои встречи')
+  } finally {
+    jest.useRealTimers()
+  }
+})
