@@ -71,21 +71,8 @@ function cdnEntry(cdn: string, app: App, version: string): string {
   return `${cdn}/meetings-${app}/${version}/index.js`
 }
 
-function moduleUrl(cdn: string, app: App, value: unknown): string | undefined {
-  if (typeof value !== 'string') return
-  const url = value.trim()
-  const cdnPrefix = `${cdn}/meetings-${app}/`
-  if (url.startsWith(cdnPrefix)) {
-    const [version, entry, extra] = url.slice(cdnPrefix.length).split('/')
-    if (safeVersion(version) && entry === 'index.js' && extra === undefined) return url
-  }
-
-  const localPrefix = `/modules/${app}/`
-  if (app !== 'intake' && url.startsWith(localPrefix)) {
-    const path = url.slice(localPrefix.length)
-    const [version, entry, extra] = path.split('/')
-    if (path === 'index.js' || (safeVersion(version) && entry === 'index.js' && extra === undefined)) return url
-  }
+export function isDevelopModuleUrl(value: string, app: App): boolean {
+  return value === cdnEntry(DEFAULT_CDN, app, 'develop')
 }
 
 function apiUrl(value: unknown): string | undefined {
@@ -164,19 +151,16 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
 
   const cdn = cdnBase(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = firstValid(namespace => apiUrl(readConfig(namespace, 'api')))
-  const intakeUrl = firstValid(namespace => {
-    const version = safeVersion(featureValue(readFeature(namespace, 'intakeVersion'), 'intakeVersion', undefined))
-    return version ? cdnEntry(cdn, 'intake', version) : moduleUrl(cdn, 'intake', readConfig(namespace, 'module.intake'))
-  })
+  const resolveModule = (app: App): string => {
+    const version = firstValid(namespace => safeVersion(readConfig(namespace, `${app}Version`)))
+    return cdnEntry(cdn, app, version ?? 'develop')
+  }
+
+  const intakeUrl = resolveModule('intake')
   const moduleUrls: NonNullable<HostedOptions['moduleUrls']> = {}
   const featureFlags: NonNullable<HostedOptions['featureFlags']> = {}
   for (const app of CHILD_APPS) {
-    const key = `${app}Version`
-    const url = firstValid(namespace => {
-      const version = safeVersion(featureValue(readFeature(namespace, key), key, undefined))
-      return version ? cdnEntry(cdn, app, version) : moduleUrl(cdn, app, readConfig(namespace, `module.${app}`))
-    })
-    if (url !== undefined) moduleUrls[app] = url
+    moduleUrls[app] = resolveModule(app)
   }
   const hasLesFeatureMap = NAMESPACES.some(namespace => {
     const map = config?.getFeatures?.(namespace)
@@ -195,7 +179,7 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
   }
 
   return {
-    intakeUrl: intakeUrl ?? cdnEntry(cdn, 'intake', 'develop'),
+    intakeUrl,
     hosted: { apiBaseUrl, moduleUrls, featureFlags, appConfig },
   }
 }

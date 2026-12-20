@@ -121,7 +121,7 @@ function navigateWithFire(page, path) {
 
 test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async t => {
   const page = await openPage(t, fixture)
-  await page.route(fixture.config['les.module.intake'], route => js(route, { body: hostedModule }))
+  await page.route('https://static.brojs.ru/meetings-intake/v1.3.0/index.js', route => js(route, { body: hostedModule }))
   const firstUrl = `${origin}/les?keep=1#/sources/meeting/segments/revision`
   await page.goto(firstUrl)
   await page.getByText('Hosted intake').waitFor()
@@ -132,7 +132,7 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
     options: {
       apiBaseUrl: 'https://replica.readmepls.ru/api',
       moduleUrls: {
-        protocol: '/modules/protocol/v1.2.0/index.js',
+        protocol: `${cdn}/meetings-protocol/v1.2.0/index.js`,
         board: `${cdn}/meetings-board/f4-v2/index.js`,
         followup: `${cdn}/meetings-followup/v1.2.0/index.js`,
       },
@@ -170,7 +170,7 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
 })
 
 test('real Fire retries a rejected import and an incompatible intake module', async t => {
-  const page = await openPage(t, { config: { 'Les.module.intake': 'https://unapproved.example/intake.js' } })
+  const page = await openPage(t)
   let requests = 0
   await page.route(defaultIntakePattern, route => {
     requests++
@@ -272,25 +272,24 @@ test('hosted intake loads its four real sections using the Les settings', { skip
   const config = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
-    'Les.module.intake': fixture.config['les.module.intake'],
-    'Les.module.protocol': '/modules/protocol/v1.2.0/index.js',
-    'Les.module.board': '/modules/board/v1.2.0/index.js',
-    'Les.module.followup': '/modules/followup/v1.2.0/index.js',
+    'les.intakeVersion': '1.7.0',
+    'les.protocolVersion': '1.7.0',
+    'les.boardVersion': '1.5.1',
+    'les.followupVersion': '1.6.0',
   }
-  // A product flag missing from a configured Les map is disabled.
-  const features = { Les: {
+  const features = { les: {
     agenda: { on: false, key: 'agenda' },
     followup: { on: true, key: 'followup', value: 'true' },
   } }
   const page = await openPage(t, { config, features }, {
     path: join(intakeDist, 'index.js'),
   })
-  await routeIntakeDist(page, config['Les.module.intake'])
+  await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
   const requests = []
   for (const app of ['protocol', 'board', 'followup']) {
-    await page.route(`${origin}${config[`Les.module.${app}`]}`, async route => {
+    await page.route(`${cdn}/meetings-${app}/${config[`les.${app}Version`]}/index.js`, async route => {
       requests.push(app)
-      const response = await route.fetch({ url: `${cdn}/meetings-${app}/develop/index.js` })
+      const response = await route.fetch()
       await route.fulfill({ response })
     })
   }
@@ -324,13 +323,13 @@ test('hosted intake loads its four real sections using the Les settings', { skip
 })
 
 test('built guest page opens the sample agenda and both access routes', { skip: !intakeDist }, async t => {
-  const config = { 'Les.api': '/les-api', 'Les.module.intake': fixture.config['les.module.intake'] }
+  const config = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
   const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
   const bundle = { path: join(intakeDist, 'index.js') }
   const page = await openPage(t, { config, features }, bundle)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await routeIntakeDist(page, config['Les.module.intake'])
+  await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
   await page.route(origin + '/les-api/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/les-api/session') return route.fulfill({ json: { mode: 'team' } })
