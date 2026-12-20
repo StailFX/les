@@ -11,5 +11,6 @@
   },
   "include": [
     "tests/fire.browser.cts"
-  ]
+  ],
+  "exclude": []
 }
