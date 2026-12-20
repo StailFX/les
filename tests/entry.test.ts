@@ -5,8 +5,12 @@ import fixture from './fixtures/fire-settings.json'
 
 const load = jest.fn()
 const evict = jest.fn()
-const pinned = fixture.config['les.module.intake']
-const settings = { getConfigValue: (key: keyof typeof fixture.config) => fixture.config[key] }
+const pinned = 'https://static.brojs.ru/meetings-intake/v1.3.0/index.js'
+const settings = {
+  getConfigValue: (key: keyof typeof fixture.config) => fixture.config[key],
+  getFeatureValue: (app: string, key: string) => (fixture.features[app as keyof typeof fixture.features] as Record<string, unknown> | undefined)?.[key],
+  getFeatures: (app: string) => fixture.features[app as keyof typeof fixture.features],
+}
 const start = () => mount(entry.default, document.body)
 
 function intake() {
@@ -35,7 +39,7 @@ test('loads the configured release and passes the workspace settings to intake',
   expect(load).toHaveBeenCalledWith(pinned)
   expect(workspace.mountHosted).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({
     apiBaseUrl: 'https://replica.readmepls.ru/api',
-    moduleUrls: expect.objectContaining({ protocol: fixture.config['les.module.protocol'] }),
+    moduleUrls: expect.objectContaining({ protocol: 'https://static.brojs.ru/meetings-protocol/v1.2.0/index.js' }),
   }))
   expect(screen.queryByRole('status')).toBeNull()
   expect(screen.getByText('Мои встречи')).toBeTruthy()

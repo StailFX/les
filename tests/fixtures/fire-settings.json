@@ -1,10 +1,6 @@
 {
   "config": {
     "les.api": "https://replica.readmepls.ru/api/",
-    "les.module.intake": "https://static.brojs.ru/meetings-intake/v1.3.0/index.js",
-    "les.module.protocol": "/modules/protocol/v1.2.0/index.js",
-    "les.module.board": "https://static.brojs.ru/meetings-board/develop/index.js",
-    "les.module.followup": "https://static.brojs.ru/meetings-followup/v1.2.0/index.js",
     "les.workspaceName": "Реплика Продукт",
     "les.defaultTimezone": "Europe/Moscow",
     "les.roles": "owner,lead",
@@ -16,7 +12,10 @@
   },
   "features": {
     "les": {
+      "intakeVersion": { "on": true, "key": "intakeVersion", "value": "v1.3.0" },
+      "protocolVersion": { "on": true, "key": "protocolVersion", "value": "v1.2.0" },
       "boardVersion": { "on": true, "key": "boardVersion", "value": "f4-v2" },
+      "followupVersion": { "on": true, "key": "followupVersion", "value": "v1.2.0" },
       "aiParse": { "on": false, "key": "aiParse", "value": "true" },
       "followup": { "on": true, "key": "followup", "value": "true" },
       "demoSeed": { "on": true, "key": "demoSeed", "value": "false" },

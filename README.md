@@ -9,10 +9,8 @@ Fire.app 1.8.4 сопоставляет регистр пути с ключом 
 | Параметр | Значение |
 |---|---|
 | `les.api` | `https://replica.readmepls.ru/api` для учебного стенда. Допускаются URL на домене Реплики и пути того же origin. |
-| `intakeVersion` в feature `les` | Основной способ выбрать версию Intake. Les сам формирует URL на CDN. Если фича отсутствует, используется проверенный legacy URL `les.module.intake`, затем `develop`. |
-| `les.module.intake` | Совместимый legacy URL `https://static.brojs.ru/meetings-intake/<версия>/index.js`. Его не нужно дублировать при использовании `intakeVersion`. Выбранная сборка должна экспортировать `mountHosted` и `unmount`. |
+| `intakeVersion` в feature `les` | Способ выбрать версию Intake. Les сам формирует URL на CDN. Если фича отсутствует, используется `develop`. Выбранная сборка должна экспортировать `mountHosted` и `unmount`. |
 | `protocolVersion`, `boardVersion`, `followupVersion` в feature `les` | Основной способ выбрать версии дочерних разделов. Les формирует полный набор URL и передаёт его Intake. Если значение отсутствует, используется `develop`. |
-| `les.module.protocol`, `les.module.board`, `les.module.followup` | Совместимые legacy URL разделов. Они используются только для конкретного раздела без version feature. Поддерживаются пути `https://static.brojs.ru/meetings-<раздел>/<версия>/index.js`, `/modules/<раздел>/<версия>/index.js` и `/modules/<раздел>/index.js`. |
 | Фичи `les` | `agenda`, `followup`, `demoSeed`, `aiParse`, `monetization`, `trackerCopy`, `landing`, `auth` передаются в оболочку и её разделы. |
 | `les.workspaceName`, `les.defaultTimezone` | Название рабочего пространства (до 80 символов) и часовой пояс IANA по умолчанию. Передаются в `appConfig`. |
 | `les.freeLimit`, `les.teamLimit`, `les.teamPrice`, `les.upcomingDays` | Целые положительные числа: лимиты тарифов, цена командного тарифа, горизонт «Ближайших» в днях. Передаются в `appConfig`. |

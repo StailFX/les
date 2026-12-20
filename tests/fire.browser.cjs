@@ -97,7 +97,7 @@ function navigateWithFire(page, path) {
 
 test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async t => {
   const page = await openPage(t, fixture)
-  await page.route(fixture.config['les.module.intake'], route => js(route, { body: hostedModule }))
+  await page.route('https://static.brojs.ru/meetings-intake/v1.3.0/index.js', route => js(route, { body: hostedModule }))
   const firstUrl = `${origin}/les?keep=1#/sources/meeting/segments/revision`
   await page.goto(firstUrl)
   await page.getByText('Hosted intake').waitFor()
@@ -108,7 +108,7 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
     options: {
       apiBaseUrl: 'https://replica.readmepls.ru/api',
       moduleUrls: {
-        protocol: '/modules/protocol/v1.2.0/index.js',
+        protocol: `${cdn}/meetings-protocol/v1.2.0/index.js`,
         board: `${cdn}/meetings-board/f4-v2/index.js`,
         followup: `${cdn}/meetings-followup/v1.2.0/index.js`,
       },
@@ -146,7 +146,7 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
 })
 
 test('real Fire retries a rejected import and an incompatible intake module', async t => {
-  const page = await openPage(t, { config: { 'Les.module.intake': 'https://unapproved.example/intake.js' } })
+  const page = await openPage(t)
   let requests = 0
   await page.route(defaultIntakePattern, route => {
     requests++
@@ -206,21 +206,23 @@ test('real Fire cancels a late import after navigating to a different app', asyn
 })
 
 test('hosted intake loads its four real sections using the Les settings', { skip: !intakeDist }, async t => {
-  const config = {
-    'Les.api': '/les-api',
-    'meetings-intake.api': '/legacy-api',
-    'Les.module.intake': fixture.config['les.module.intake'],
-    'Les.module.protocol': '/modules/protocol/v1.2.0/index.js',
-    'Les.module.board': '/modules/board/v1.2.0/index.js',
-    'Les.module.followup': '/modules/followup/v1.2.0/index.js',
+  const config = { 'Les.api': '/les-api', 'meetings-intake.api': '/legacy-api' }
+  const features = {
+    Les: {
+      agenda: { on: false, key: 'agenda' },
+      intakeVersion: { on: true, key: 'intakeVersion', value: 'develop' },
+      protocolVersion: { on: true, key: 'protocolVersion', value: 'develop' },
+      boardVersion: { on: true, key: 'boardVersion', value: 'develop' },
+      followupVersion: { on: true, key: 'followupVersion', value: 'develop' },
+    },
   }
-  const page = await openPage(t, { config, features: { Les: { agenda: { on: false, key: 'agenda' } } } }, {
+  const page = await openPage(t, { config, features }, {
     path: join(intakeDist, 'index.js'),
   })
-  await page.route(config['Les.module.intake'], route => js(route, { path: join(intakeDist, 'index.js') }))
+  await page.route(`${cdn}/meetings-intake/develop/index.js`, route => js(route, { path: join(intakeDist, 'index.js') }))
   const requests = []
   for (const app of ['protocol', 'board', 'followup']) {
-    await page.route(`${origin}${config[`Les.module.${app}`]}`, async route => {
+    await page.route(`${cdn}/meetings-${app}/develop/index.js`, async route => {
       requests.push(app)
       const response = await route.fetch({ url: `${cdn}/meetings-${app}/develop/index.js` })
       await route.fulfill({ response })

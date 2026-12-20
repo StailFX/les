@@ -15,7 +15,7 @@ test('reads Fire config and feature objects without supplying unconfigured intak
     hosted: {
       apiBaseUrl: 'https://replica.readmepls.ru/api',
       moduleUrls: {
-        protocol: '/modules/protocol/v1.2.0/index.js',
+        protocol: 'https://static.brojs.ru/meetings-protocol/v1.2.0/index.js',
         board: 'https://static.brojs.ru/meetings-board/f4-v2/index.js',
         followup: 'https://static.brojs.ru/meetings-followup/v1.2.0/index.js',
       },
@@ -52,7 +52,6 @@ test('uses valid lowercase les overrides before legacy Les ones and preserves ex
   const config = {
     'les.api': 'https://another.example/api',
     'Les.api': '/api/',
-    'les.module.board': '/modules/board/index.js',
     'les.workspaceName': 'Лес',
     'Les.workspaceName': 'Legacy',
     'Les.teamPrice': '1990',
@@ -115,9 +114,9 @@ test('treats product features omitted from the BroJS les map as disabled (unchec
   })
 })
 
-test('builds CDN URLs from the BroJS baseUrl', () => {
-  const config = { baseUrl: 'https://cdn.brojs.example/', 'les.module.intake': 'https://cdn.brojs.example/meetings-intake/v1.3.0/index.js' }
-  const features = { les: { followupVersion: { on: true, key: 'followupVersion', value: 'v1.3.0' } } }
+test('builds CDN URLs from the BroJS baseUrl and feature versions', () => {
+  const config = { baseUrl: 'https://cdn.brojs.example/' }
+  const features = { les: { intakeVersion: { on: true, key: 'intakeVersion', value: 'v1.3.0' }, followupVersion: { on: true, key: 'followupVersion', value: 'v1.3.0' } } }
   const settings = resolveLesSettings(fire({ config, features }))
   expect(settings.intakeUrl).toBe('https://cdn.brojs.example/meetings-intake/v1.3.0/index.js')
   expect(settings.hosted.moduleUrls).toEqual({
@@ -152,47 +151,15 @@ test('drops invalid product constants', () => {
   expect(resolveLesSettings(fire({ config })).hosted.appConfig).toEqual({})
 })
 
-test('ignores a disabled or mismatched version feature and falls back to the configured path', () => {
-  const config = { 'Les.module.board': '/modules/board/index.js' }
+test('ignores a disabled, mismatched or unsafe version feature and falls back to develop', () => {
   for (const feature of [
     { on: false, key: 'boardVersion', value: 'f4-v2' },
     { on: true, key: 'protocolVersion', value: 'f4-v2' },
     '../develop',
   ]) {
-    const settings = resolveLesSettings(fire({ config, features: { Les: { boardVersion: feature } } }))
-    expect(settings.hosted.moduleUrls?.board).toBe('/modules/board/index.js')
+    const settings = resolveLesSettings(fire({ features: { Les: { boardVersion: feature } } }))
+    expect(settings.hosted.moduleUrls?.board).toBe('https://static.brojs.ru/meetings-board/develop/index.js')
   }
-})
-
-test.each([
-  'https://cdn.example/meetings-intake/develop/index.js',
-  'http://static.brojs.ru/meetings-intake/develop/index.js',
-  'https://static.brojs.ru@cdn.example/meetings-intake/develop/index.js',
-  'https://static.brojs.ru/meetings-board/develop/index.js',
-  'https://static.brojs.ru/meetings-intake/%2e%2e/index.js',
-  'https://static.brojs.ru/meetings-intake/develop/index.js?next=1',
-  'https://static.brojs.ru/meetings-intake/develop/index.js/',
-  '/modules/intake/develop/index.js',
-])('uses intake develop for an unapproved shell URL %s', url => {
-  const config = { 'les.module.intake': url }
-  expect(resolveLesSettings(fire({ config })).intakeUrl)
-    .toBe('https://static.brojs.ru/meetings-intake/develop/index.js')
-})
-
-test.each([
-  ['/modules/followup/index.js', 'https://replica.readmepls.ru.evil/api'],
-  ['/modules/board/v1%2Fmore/index.js', '//evil.example/api'],
-  ['/modules/board/../index.js', '/api/../private'],
-  ['/modules/board/v1/index.js#here', '/\\evil.example/api'],
-  ['https://static.brojs.ru/meetings-board/develop/assets/chunk.js', '/api?redirect=1'],
-  ['https://static.brojs.ru/meetings-protocol/develop/index.js', '/api/%2e%2e/private'],
-])('leaves unsafe module and API settings to intake defaults (%s, %s)', (board, api) => {
-  const config = { 'Les.module.board': board, 'Les.api': api }
-  expect(resolveLesSettings(fire({ config })).hosted.moduleUrls).toEqual({
-    protocol: 'https://static.brojs.ru/meetings-protocol/develop/index.js',
-    board: 'https://static.brojs.ru/meetings-board/develop/index.js',
-    followup: 'https://static.brojs.ru/meetings-followup/develop/index.js',
-  })
 })
 
 test('leaves API, child URLs and flags to intake when Fire has no Les settings', () => {
@@ -214,8 +181,8 @@ test('leaves API, child URLs and flags to intake when Fire has no Les settings',
   expect(resolveLesSettings()).toEqual(defaults)
 })
 
-test('intakeVersion selects the shell build on the CDN before les.module.intake', () => {
-  const config = { 'les.module.intake': 'https://static.brojs.ru/meetings-intake/v1.2.0/index.js' }
+test('intakeVersion selects the shell build on the CDN', () => {
+  const config = {}
   const on = { les: { intakeVersion: { on: true, key: 'intakeVersion', value: 'v1.3.0' } } }
   expect(resolveLesSettings(fire({ config, features: on })).intakeUrl)
     .toBe('https://static.brojs.ru/meetings-intake/v1.3.0/index.js')
@@ -230,7 +197,6 @@ test.each([
   [{ on: true, key: 'intakeVersion', value: '../x' }],
   ['v1.3.0/../../evil'],
 ])('ignores a disabled, mismatched or unsafe intakeVersion %j', feature => {
-  const config = { 'les.module.intake': 'https://static.brojs.ru/meetings-intake/v1.2.0/index.js' }
-  expect(resolveLesSettings(fire({ config, features: { les: { intakeVersion: feature } } })).intakeUrl)
-    .toBe('https://static.brojs.ru/meetings-intake/v1.2.0/index.js')
+  expect(resolveLesSettings(fire({ features: { les: { intakeVersion: feature } } })).intakeUrl)
+    .toBe('https://static.brojs.ru/meetings-intake/develop/index.js')
 })

@@ -75,23 +75,6 @@ export function isDevelopModuleUrl(value: string, app: App): boolean {
   return value === cdnEntry(DEFAULT_CDN, app, 'develop')
 }
 
-function moduleUrl(cdn: string, app: App, value: unknown): string | undefined {
-  if (typeof value !== 'string') return
-  const url = value.trim()
-  const cdnPrefix = `${cdn}/meetings-${app}/`
-  if (url.startsWith(cdnPrefix)) {
-    const [version, entry, extra] = url.slice(cdnPrefix.length).split('/')
-    if (safeVersion(version) && entry === 'index.js' && extra === undefined) return url
-  }
-
-  const localPrefix = `/modules/${app}/`
-  if (app !== 'intake' && url.startsWith(localPrefix)) {
-    const path = url.slice(localPrefix.length)
-    const [version, entry, extra] = path.split('/')
-    if (path === 'index.js' || (safeVersion(version) && entry === 'index.js' && extra === undefined)) return url
-  }
-}
-
 function apiUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return
   const url = value.trim()
@@ -169,26 +152,21 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
   const cdn = cdnBase(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = firstValid(namespace => apiUrl(readConfig(namespace, 'api')))
   // A pinned feature version is authoritative across both supported Fire
-  // namespaces.  Configured module paths are used only when no version is
-  // pinned, and every hosted app receives a deterministic develop fallback.
-  const resolveModule = (app: App, versionKey: string, configKey: string): string => {
+  // namespaces. Every hosted app receives a deterministic develop fallback.
+  const resolveModule = (app: App, versionKey: string): string => {
     for (const namespace of NAMESPACES) {
       const version = safeVersion(featureValue(readFeature(namespace, versionKey), versionKey, undefined))
       if (version) return cdnEntry(cdn, app, version)
     }
-    for (const namespace of NAMESPACES) {
-      const url = moduleUrl(cdn, app, readConfig(namespace, configKey))
-      if (url !== undefined) return url
-    }
     return cdnEntry(cdn, app, 'develop')
   }
 
-  const intakeUrl = resolveModule('intake', 'intakeVersion', 'module.intake')
+  const intakeUrl = resolveModule('intake', 'intakeVersion')
   const moduleUrls: NonNullable<HostedOptions['moduleUrls']> = {}
   const featureFlags: NonNullable<HostedOptions['featureFlags']> = {}
   for (const app of CHILD_APPS) {
     const key = `${app}Version`
-    moduleUrls[app] = resolveModule(app, key, `module.${app}`)
+    moduleUrls[app] = resolveModule(app, key)
   }
   const hasLesFeatureMap = NAMESPACES.some(namespace => {
     const map = config?.getFeatures?.(namespace)
