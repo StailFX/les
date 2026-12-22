@@ -10,15 +10,17 @@
   <div id="app"></div>
   <script src="https://static.brojs.ru/fire.app/1.8.4/index.js"></script>
   <script>
-    const pathVersion = location.pathname.split('/')[2]
-    const version = /^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(pathVersion) && !pathVersion.includes('..')
-      ? pathVersion
-      : 'develop'
+    const pathVersion = location.pathname.split('/')[2] || ''
+    const version =
+      pathVersion.length <= 64 &&
+      /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(pathVersion)
+        ? pathVersion
+        : 'develop'
     fireapp({
       apps: { les: { name: 'les', version } },
       navigations: { 'les.main': location.pathname },
       config: { baseUrl: 'https://static.brojs.ru', 'les.api': 'https://replica.readmepls.ru/api' },
-      features: { les: {} }
+      features: {}
     })
   </script>
 </body>

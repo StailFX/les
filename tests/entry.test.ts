@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, screen, waitFor } from '@testing-library/dom'
-import entry, { FIRE_SETTINGS_URL, mount, unmount } from '../src/entry'
+import entry, { FIRE_SETTINGS_URL, STAGE_TIMEOUT_MS, mount, unmount } from '../src/entry'
 import fixture from './fixtures/fire-settings.json'
 
 const load = jest.fn()
@@ -22,10 +22,13 @@ function intake() {
 
 beforeEach(() => {
   load.mockReset()
+  evict.mockReset()
   window.System = { import: load, delete: evict }
 })
 afterEach(() => {
   unmount()
+  document.head.querySelectorAll('link[rel="preconnect"]').forEach(node => node.remove())
+  sessionStorage.clear()
   history.replaceState(null, '', '/')
   delete window.System
 })
@@ -119,14 +122,70 @@ test.each([
   history.replaceState(null, '', path)
   load.mockResolvedValueOnce({ getConfigValue: (key: string) => key === 'Les.api' ? api : undefined })
   load.mockImplementationOnce(async () => {
-    const connection = document.querySelector<HTMLLinkElement>('link[rel=preconnect]')
+    const connection = document.head.querySelector<HTMLLinkElement>('link[rel="preconnect"]')
     expect(connection?.href).toBe(origin)
-    if (origin) expect(connection?.crossOrigin).toBe('use-credentials')
+    if (origin) {
+      expect(connection?.crossOrigin).toBe('use-credentials')
+      expect(connection?.getAttribute('data-les-preconnect')).toBe(new URL(origin).origin)
+    }
     return intake()
   })
   await start()
   expect(screen.getByText('Мои встречи')).toBeTruthy()
-  expect(document.querySelector('link[rel=preconnect]')).toBeNull()
+  expect(document.head.querySelector<HTMLLinkElement>('link[rel="preconnect"]')?.href).toBe(origin)
+})
+
+test('appends API preconnect link to document.head and deduplicates across remounts', async () => {
+  history.replaceState(null, '', '/les')
+  load
+    .mockResolvedValueOnce(settings).mockResolvedValueOnce(intake())
+    .mockResolvedValueOnce(settings).mockResolvedValueOnce(intake())
+  await start()
+  unmount()
+  await start()
+  const links = document.head.querySelectorAll<HTMLLinkElement>('link[rel="preconnect"][data-les-preconnect="https://replica.readmepls.ru"]')
+  expect(links).toHaveLength(1)
+  expect(links[0].crossOrigin).toBe('use-credentials')
+})
+
+test('uses the guest dark backdrop for password-reset deep links', async () => {
+  history.replaceState(null, '', '/les#/reset-password/tok')
+  let resolveIntake!: (value: ReturnType<typeof intake>) => void
+  load.mockResolvedValueOnce(settings).mockReturnValueOnce(new Promise(done => { resolveIntake = done }))
+  const ready = start()
+  expect(screen.getByRole('status').textContent).toBe('Открываем Реплику…')
+  resolveIntake(intake())
+  await ready
+})
+
+test('loading overlay blocks pointer events while intake is loading', async () => {
+  let resolveIntake!: (value: ReturnType<typeof intake>) => void
+  load.mockResolvedValueOnce(settings).mockReturnValueOnce(new Promise(done => { resolveIntake = done }))
+  const ready = start()
+  const overlay = screen.getByRole('status').closest('.les-loading-card')?.parentElement
+  expect(overlay).toBeTruthy()
+  expect(overlay?.style.pointerEvents).not.toBe('none')
+  resolveIntake(intake())
+  await ready
+})
+
+test('evicts Fire settings via system.resolve when the virtual module import fails', async () => {
+  const resolvedSettingsUrl = 'https://brojs.ru/virtual-module.js?resolved=1'
+  const resolve = jest.fn((url: string) => (url === FIRE_SETTINGS_URL ? resolvedSettingsUrl : url))
+  window.System = { import: load, delete: evict, resolve }
+  load
+    .mockRejectedValueOnce(new Error('transient virtual module error'))
+    .mockResolvedValueOnce(intake())
+    .mockResolvedValueOnce(settings)
+    .mockResolvedValueOnce(intake())
+
+  await start()
+  expect(resolve).toHaveBeenCalledWith(FIRE_SETTINGS_URL)
+  expect(evict).toHaveBeenCalledWith(resolvedSettingsUrl)
+
+  unmount()
+  await start()
+  expect(load).toHaveBeenCalledWith(pinned)
 })
 
 test.each(['Fire', 'import', 'mount'])('a hung %s stage offers retry and cannot replace its successor', async stage => {
@@ -150,7 +209,7 @@ test.each(['Fire', 'import', 'mount'])('a hung %s stage offers retry and cannot 
       }
     }
     const ready = start()
-    await jest.advanceTimersByTimeAsync(10000)
+    await jest.advanceTimersByTimeAsync(STAGE_TIMEOUT_MS)
     expect(screen.getByRole('alert').textContent).toContain(stage === 'Fire' ? 'Fire' : 'Intake')
     await ready
     expect(evict).toHaveBeenCalledWith(stage === 'Fire' ? FIRE_SETTINGS_URL : pinned)
@@ -161,7 +220,7 @@ test.each(['Fire', 'import', 'mount'])('a hung %s stage offers retry and cannot 
     if (stage !== 'Fire') expect(load.mock.calls.at(-1)?.[0]).not.toBe(pinned)
     const calls = load.mock.calls.length
     finish()
-    await jest.advanceTimersByTimeAsync(10000)
+    await jest.advanceTimersByTimeAsync(STAGE_TIMEOUT_MS)
     expect(load).toHaveBeenCalledTimes(calls)
     expect(stale.mountHosted).not.toHaveBeenCalled()
     expect(screen.queryByText('Старая попытка')).toBeNull()
@@ -181,8 +240,9 @@ test('a late mount releases its own instance when retry uses a different module'
     const current = intake()
     load.mockResolvedValueOnce(settings).mockResolvedValueOnce(old)
       .mockResolvedValueOnce(settings).mockResolvedValueOnce(current)
-    void start()
-    await jest.advanceTimersByTimeAsync(10000)
+    const lateStart = start()
+    await jest.advanceTimersByTimeAsync(STAGE_TIMEOUT_MS)
+    await lateStart
     expect(old.unmount).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: /повторить/i }))
     await jest.advanceTimersByTimeAsync(0)

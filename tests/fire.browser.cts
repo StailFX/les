@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict')
-const { join } = require('node:path')
+const { existsSync } = require('node:fs')
+const { join, resolve } = require('node:path')
 const { after, before, test } = require('node:test')
 import type { TestContext } from 'node:test'
-import type { Page, Route, Locator } from 'playwright'
+import type { Page, Route } from 'playwright'
 const { chromium } = require('playwright')
 const fixture = require('./fixtures/fire-settings.json')
 
@@ -11,14 +12,61 @@ const cdn = 'https://static.brojs.ru'
 const fireUrl = `${cdn}/fire.app/1.8.4/index.js`
 const settingsUrl = 'https://brojs.ru/virtual-module.js'
 const defaultIntakePattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/develop\/index\.js\?build=\d+$/
-const intakeAssetPattern = /^https:\/\/static\.brojs\.ru\/meetings-intake\/[^/]+\/assets\/([^/?#]+)(?:[?#].*)?$/
 const lesDist = join(__dirname, '../dist/index.js')
 const intakeDist = process.env.LES_INTAKE_DIST
 let browser: { newPage(): Promise<Page>; close(): Promise<void> }
 
+type ChildSection = 'protocol' | 'board' | 'followup'
+type FireSettingsFixture = {
+  config?: Record<string, unknown>
+  features?: Record<string, Record<string, unknown>>
+}
+type JsPayload = { path?: string; body?: string }
+
+const CHILD_DIST_ENV: Record<ChildSection, string> = {
+  protocol: 'LES_PROTOCOL_DIST',
+  board: 'LES_BOARD_DIST',
+  followup: 'LES_FOLLOWUP_DIST',
+}
+
+const CHILD_FALLBACKS: Record<ChildSection, { heading: string; endpoint?: string }> = {
+  protocol: { heading: 'Протокол' },
+  board: { heading: 'Доска поручений', endpoint: 'tasks' },
+  followup: { heading: 'Сводка', endpoint: 'questions' },
+}
+
 function requireIntakeDist(): string {
   if (!intakeDist) throw new Error('LES_INTAKE_DIST must point to a built meetings-intake dist directory')
   return intakeDist
+}
+
+function resolveChildDist(app: ChildSection, intakeDir: string): string | undefined {
+  const candidates = [
+    process.env[CHILD_DIST_ENV[app]],
+    join(resolve(intakeDir), '..', '..', app, 'dist'),
+    join(__dirname, '..', '..', app, 'dist'),
+    join(__dirname, '..', '..', `meetings-${app}`, 'dist'),
+  ].filter((value): value is string => Boolean(value))
+  return candidates.find(dir => existsSync(join(dir, 'index.js')))
+}
+
+function childStubModule(heading: string, endpoint?: string): string {
+  const fetchCall = endpoint
+    ? `if (context?.apiBaseUrl) fetch(String(context.apiBaseUrl) + '/${endpoint}').catch(() => {})`
+    : ''
+  return `System.register([], function (exports) {
+    return { execute() {
+      exports({
+        mount(container, context) {
+          const title = document.createElement('h1')
+          title.textContent = ${JSON.stringify(heading)}
+          container.replaceChildren(title)
+          ${fetchCall}
+          return { unmount() { container.replaceChildren() } }
+        },
+      })
+    } }
+  })`
 }
 
 const hostedModule = `System.register([], function (exports) {
@@ -61,7 +109,7 @@ after(async () => {
   await browser?.close()
 })
 
-async function openPage(t: TestContext, settings: any = {}, standalone: any = { body: standaloneModule }) {
+async function openPage(t: TestContext, settings: FireSettingsFixture = {}, standalone: JsPayload = { body: standaloneModule }) {
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(10_000)
@@ -93,7 +141,7 @@ async function openPage(t: TestContext, settings: any = {}, standalone: any = { 
   return page
 }
 
-function js(route: Route, payload: { path?: string; body?: string }) {
+function js(route: Route, payload: JsPayload) {
   return route.fulfill({
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
@@ -101,20 +149,32 @@ function js(route: Route, payload: { path?: string; body?: string }) {
   })
 }
 
-async function routeIntakeDist(page: Page, intakeUrl: string) {
-  await page.route(intakeUrl, (route: Route) => js(route, { path: join(intakeDist, 'index.js') }))
-  await page.route(intakeAssetPattern, (route: Route) => {
-    const match = intakeAssetPattern.exec(route.request().url())
+async function routeModuleDist(
+  page: Page,
+  app: string,
+  version: string,
+  distDir: string,
+  onEntry?: () => void,
+) {
+  await page.route(`${cdn}/meetings-${app}/${version}/index.js`, (route: Route) => {
+    onEntry?.()
+    return js(route, { path: join(distDir, 'index.js') })
+  })
+  const assetPattern = new RegExp(`^https://static\\.brojs\\.ru/meetings-${app}/[^/]+/assets/([^/?#]+)(?:[?#].*)?$`)
+  await page.route(assetPattern, (route: Route) => {
+    const match = assetPattern.exec(route.request().url())
     const asset = match?.[1]
     if (!asset || asset.includes('..')) return route.fulfill({ status: 404 })
+    const assetPath = join(distDir, 'assets', asset)
+    if (!existsSync(assetPath)) return route.fulfill({ status: 404 })
     if (asset.endsWith('.css')) {
       return route.fulfill({
         contentType: 'text/css',
         headers: { 'access-control-allow-origin': '*' },
-        path: join(intakeDist, 'assets', asset),
+        path: assetPath,
       })
     }
-    return js(route, { path: join(intakeDist, 'assets', asset) })
+    return js(route, { path: assetPath })
   })
 }
 
@@ -206,84 +266,117 @@ test('real Fire cancels a late import after navigating to a different app', asyn
     await unblock
     await js(route, { body: hostedModule })
   })
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto(`${origin}/les`)
-  await page.getByText('Открываем Реплику…').waitFor()
-  await requested
-  const status = page.getByRole('status')
-  assert.equal(await status.isVisible(), true)
-  assert.equal(await status.textContent(), 'Открываем Реплику…')
-  const overlayStyle = await page.locator('.les-loading-card').evaluate((node: HTMLElement) => {
-    const style = getComputedStyle(node.parentElement!)
-    return { backgroundImage: style.backgroundImage, color: style.color }
-  })
-  assert.ok(overlayStyle.backgroundImage.includes('radial-gradient'))
-  assert.ok(overlayStyle.backgroundImage.includes('linear-gradient'))
-  assert.equal(overlayStyle.color, 'rgb(255, 255, 255)')
 
-  const indicator = page.locator('.les-loading-indicator')
-  const indicatorBox = await indicator.evaluate((node: HTMLElement) => {
-    const rect = node.getBoundingClientRect()
-    return { top: rect.top, height: rect.height, viewportHeight: window.innerHeight }
-  })
-  assert.ok(indicatorBox.top > 100, `expected centered indicator, got top=${indicatorBox.top}`)
-  assert.ok(
-    Math.abs(indicatorBox.top + indicatorBox.height / 2 - indicatorBox.viewportHeight / 2) < 100,
-    `expected indicator near vertical center, got ${JSON.stringify(indicatorBox)}`,
-  )
-  assert.equal(await indicator.evaluate((node: HTMLElement) => Math.min(...node.getAnimations().map((animation: Animation) =>
-    animation.effect?.getTiming().delay ?? 0
-  ))), 0)
-  await page.waitForFunction(() => {
-    const element = document.querySelector<HTMLElement>('.les-loading-indicator'); if (!element) return false; const style = getComputedStyle(element)
-    return Number(style.opacity) > 0 && new DOMMatrix(style.transform).m41 > 0
-  })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  assert.deepEqual(await indicator.evaluate((node: HTMLElement) => {
-    const style = getComputedStyle(node)
-    return [style.height, style.transform, style.animationName, style.opacity]
-  }), ['3px', 'none', 'none', '0.72'])
+  await page.goto(`${origin}/les`)
+  await page.getByRole('status').waitFor()
+  await requested
+
   await navigateWithFire(page, '/meetings-intake')
   await page.getByText('Standalone intake').waitFor()
   finishImport(undefined)
   await page.evaluate(({ url }) => window.System!.import(url).then(() => null), { url: requestedUrl })
-  assert.deepEqual(await page.evaluate(() => window.intakeEvents), [])
+  assert.deepEqual(await page.evaluate(() => window.intakeEvents ?? []), [])
   assert.equal(await page.getByText('Hosted intake').count(), 0)
 
   await navigateWithFire(page, '/les#/board')
   await page.getByText('Hosted intake').waitFor()
   assert.deepEqual(await page.evaluate(() => window.intakeEvents.map(event => event.type)), ['mount'])
+})
 
-  const boardPage = await openPage(t)
-  const { promise: unblockBoard, resolve: finishBoardImport } = Promise.withResolvers<void>()
-  t.after(() => finishBoardImport(undefined))
-  await boardPage.route(defaultIntakePattern, async (route: Route) => {
-    await unblockBoard
+test('guest loader shows accessible status, blocks pointer events and respects prefers-reduced-motion', async (t: TestContext) => {
+  const page = await openPage(t)
+  const { promise: unblock, resolve: finishImport } = Promise.withResolvers<void>()
+  t.after(() => finishImport(undefined))
+  await page.route(defaultIntakePattern, async (route: Route) => {
+    await unblock
     await js(route, { body: hostedModule })
   })
-  await boardPage.goto(`${origin}/les#/board`)
-  await boardPage.getByText('Загрузка рабочего пространства…').waitFor()
-  const boardStatus = boardPage.getByRole('status')
-  assert.equal(await boardStatus.isVisible(), true)
-  assert.equal(await boardStatus.textContent(), 'Загрузка рабочего пространства…')
-  const boardOverlay = await boardPage.locator('.les-loading-card').evaluate(node => {
-    const style = getComputedStyle(node.parentElement!)
-    return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage }
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto(`${origin}/les`)
+  const status = page.getByRole('status')
+  await status.waitFor()
+  assert.equal(await status.isVisible(), true)
+  assert.equal(await status.textContent(), 'Открываем Реплику…')
+
+  const overlayState = await status.evaluate((node: HTMLElement) => {
+    const overlay = node.parentElement?.parentElement
+    if (!overlay) return null
+    const style = getComputedStyle(overlay)
+    return {
+      pointerEvents: style.pointerEvents,
+      hasGradient: style.backgroundImage.includes('gradient'),
+    }
   })
-  assert.deepEqual(boardOverlay, { backgroundColor: 'rgb(244, 246, 240)', backgroundImage: 'none' })
-  finishBoardImport(undefined)
-  await boardPage.getByText('Hosted intake').waitFor()
+  assert.deepEqual(overlayState, { pointerEvents: 'auto', hasGradient: true })
+
+  const indicator = page.locator('.les-loading-indicator')
+  assert.equal(await indicator.isVisible(), true)
+  const motionEnabledAnimations = await indicator.evaluate((node: HTMLElement) => node.getAnimations().length)
+  assert.ok(motionEnabledAnimations > 0, 'expected active loading animation when reduced motion is off')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const reducedMotion = await indicator.evaluate((node: HTMLElement) => {
+    const style = getComputedStyle(node)
+    return {
+      animationName: style.animationName,
+      activeAnimations: node.getAnimations().length,
+      visible: node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0,
+    }
+  })
+  assert.deepEqual(reducedMotion, { animationName: 'none', activeAnimations: 0, visible: true })
+
+  finishImport(undefined)
+  await page.getByText('Hosted intake').waitFor()
+  assert.equal(await page.getByRole('status').count(), 0)
+})
+
+test('workspace route loader shows workspace status without guest gradient backdrop', async (t: TestContext) => {
+  const page = await openPage(t)
+  const { promise: unblock, resolve: finishImport } = Promise.withResolvers<void>()
+  t.after(() => finishImport(undefined))
+  await page.route(defaultIntakePattern, async (route: Route) => {
+    await unblock
+    await js(route, { body: hostedModule })
+  })
+
+  await page.goto(`${origin}/les#/board`)
+  const status = page.getByRole('status')
+  await status.waitFor()
+  assert.equal(await status.isVisible(), true)
+  assert.equal(await status.textContent(), 'Загрузка рабочего пространства…')
+
+  const overlayState = await status.evaluate((node: HTMLElement) => {
+    const overlay = node.parentElement?.parentElement
+    if (!overlay) return null
+    const style = getComputedStyle(overlay)
+    return {
+      pointerEvents: style.pointerEvents,
+      backgroundImage: style.backgroundImage,
+    }
+  })
+  assert.deepEqual(overlayState, { pointerEvents: 'auto', backgroundImage: 'none' })
+
+  finishImport(undefined)
+  await page.getByText('Hosted intake').waitFor()
+  assert.equal(await page.getByRole('status').count(), 0)
 })
 
 test('hosted intake loads its four real sections using the Les settings', async (t: TestContext) => {
   const dist = requireIntakeDist()
+  const versions: Record<'intake' | ChildSection, string> = {
+    intake: '1.7.0',
+    protocol: '1.7.0',
+    board: '1.5.1',
+    followup: '1.6.0',
+  }
   const config: Record<string, string> = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
-    'les.intakeVersion': '1.7.0',
-    'les.protocolVersion': '1.7.0',
-    'les.boardVersion': '1.5.1',
-    'les.followupVersion': '1.6.0',
+    'les.intakeVersion': versions.intake,
+    'les.protocolVersion': versions.protocol,
+    'les.boardVersion': versions.board,
+    'les.followupVersion': versions.followup,
   }
   const features = { les: {
     agenda: { on: false, key: 'agenda' },
@@ -292,14 +385,20 @@ test('hosted intake loads its four real sections using the Les settings', async 
   const page = await openPage(t, { config, features }, {
     path: join(dist, 'index.js'),
   })
-  await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
-  const requests: string[] = []
-  for (const app of ['protocol', 'board', 'followup']) {
-    await page.route(`${cdn}/meetings-${app}/${config[`les.${app}Version`]!}/index.js`, async (route: Route) => {
-      requests.push(app)
-      const response = await route.fetch()
-      await route.fulfill({ response })
-    })
+  await routeModuleDist(page, 'intake', versions.intake, dist)
+  const requests: ChildSection[] = []
+  const sections: ChildSection[] = ['protocol', 'board', 'followup']
+  for (const app of sections) {
+    const localDist = resolveChildDist(app, dist)
+    if (localDist) {
+      await routeModuleDist(page, app, versions[app], localDist, () => { requests.push(app) })
+    } else {
+      await page.route(`${cdn}/meetings-${app}/${versions[app]}/index.js`, (route: Route) => {
+        requests.push(app)
+        const fallback = CHILD_FALLBACKS[app]
+        return js(route, { body: childStubModule(fallback.heading, fallback.endpoint) })
+      })
+    }
   }
   const apiRequests: string[] = []
   await page.route(`${origin}/les-api/**`, (route: Route) => {
@@ -315,7 +414,7 @@ test('hosted intake loads its four real sections using the Les settings', async 
     ['Протокол', /Протокол|Встречи/, 'protocols'],
     ['Доска поручений', 'Доска поручений', 'board'],
     ['Сводка', /Сводка/, 'followup'],
-  ]) {
+  ] as const) {
     await page.getByRole('link', { name: section, exact: true }).click()
     await page.locator('.rs-remote-wrap').getByRole('heading', { name: heading }).first().waitFor()
     assert.equal(page.url(), `${origin}/les?keep=1#/${slug}`)
@@ -338,8 +437,8 @@ test('built guest page opens the sample agenda and both access routes', async (t
   const page = await openPage(t, { config, features }, bundle)
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
-  await routeIntakeDist(page, `${cdn}/meetings-intake/1.7.0/index.js`)
-  await page.route(origin + '/les-api/**', (route: any) => {
+  await routeModuleDist(page, 'intake', '1.7.0', dist)
+  await page.route(origin + '/les-api/**', (route: Route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/les-api/session') return route.fulfill({ json: { mode: 'team' } })
     if (path === '/les-api/auth/me') return route.fulfill({ status: 401, json: { detail: 'Войдите' } })

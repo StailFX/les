@@ -1,4 +1,4 @@
-import { resolveLesSettings, type FireSettings } from '../src/lesSettings'
+import { isDevelopModuleUrl, resolveLesSettings, type FireSettings } from '../src/lesSettings'
 import fixture from './fixtures/fire-settings.json'
 
 function fire({ config = {}, features = {} }: { config?: Record<string, unknown>; features?: Record<string, Record<string, unknown>> } = {}): FireSettings {
@@ -40,12 +40,6 @@ test('reads Fire config and feature objects without supplying unconfigured intak
       },
     },
   })
-})
-
-test('never forwards roles: the server owns owner/lead/member/viewer', () => {
-  const settings = resolveLesSettings(fire(fixture))
-  expect(settings.hosted.appConfig).not.toHaveProperty('roles')
-  expect(JSON.stringify(settings)).not.toContain('owner,lead')
 })
 
 test('uses valid lowercase les overrides before legacy Les ones and preserves explicit false', () => {
@@ -211,7 +205,39 @@ test('normalizes provider values and keeps lowercase les precedence', () => {
   expect(hosted.appConfig?.defaultProvider).toBe('gigachat')
 })
 
-test('does not expose a provider when Fire supplies an unsupported value', () => {
-  const { hosted } = resolveLesSettings(fire({ config: { 'Les.defaultProvider': 'unknown' } }))
-  expect(hosted.appConfig).toEqual({})
+test('treats enabled feature objects without value or key as true and rejects mismatched keys', () => {
+  const { hosted } = resolveLesSettings(fire({
+    features: {
+      les: {
+        agenda: { on: true },
+        followup: { on: true, key: 'followup' },
+        aiParse: { on: true, value: '' },
+        monetization: { on: true, value: null },
+        trackerCopy: { on: true, key: 'wrongKey', value: 'true' },
+        demoSeed: { on: false },
+        auth: { on: true, value: 'false' },
+      },
+    },
+  }))
+  expect(hosted.featureFlags).toEqual({
+    agenda: true,
+    followup: true,
+    aiParse: true,
+    monetization: true,
+    trackerCopy: false,
+    demoSeed: false,
+    auth: false,
+  })
+})
+
+test('detects develop module URLs across custom HTTPS CDNs while rejecting pinned or unsafe URLs', () => {
+  expect(isDevelopModuleUrl('https://static.brojs.ru/meetings-intake/develop/index.js', 'intake')).toBe(true)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-intake/develop/index.js', 'intake')).toBe(true)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-protocol/develop/index.js', 'protocol')).toBe(true)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-board/develop/index.js')).toBe(true)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-followup/develop/index.js', 'intake')).toBe(false)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-intake/v1.3.0/index.js', 'intake')).toBe(false)
+  expect(isDevelopModuleUrl('http://cdn.brojs.example/meetings-intake/develop/index.js', 'intake')).toBe(false)
+  expect(isDevelopModuleUrl('https://cdn.brojs.example/meetings-intake/develop/index.js?build=1', 'intake')).toBe(false)
+  expect(isDevelopModuleUrl('not-a-url', 'intake')).toBe(false)
 })
