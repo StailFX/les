@@ -1,11 +1,3 @@
-export const SHELL_BACKGROUND = '#f4f6f0'
-export const DARK_BACKDROP =
-  'radial-gradient(ellipse at 86% 28%, #1d5a48 0%, transparent 48%), ' +
-  'radial-gradient(ellipse at 12% 105%, #185044 0%, transparent 47%), ' +
-  'linear-gradient(118deg, #082b25 20%, #092e27 68%, #08231f)'
-export const PINE = '#103f36'
-export const LINE = '#dfe3d6'
-
 const SESSION_TOKEN_KEY = 'replica.session.token.v1'
 const HOST_PREFIX_RE = /^\/(?:les|Les|meetings-intake)(?=\/|$)/
 const GUEST_ROUTES = new Set(['', '/', '/login', '/register'])

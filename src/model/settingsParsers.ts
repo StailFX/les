@@ -1,22 +1,14 @@
+import { PROVIDERS, type DefaultProvider } from './settingsTypes'
+
 const DEFAULT_CDN = 'https://static.brojs.ru'
 const API_ORIGIN = 'https://replica.readmepls.ru'
 
-export const PROVIDERS = ['gigachat', 'deterministic'] as const
-export type DefaultProvider = (typeof PROVIDERS)[number]
-
-export function firstValid<T>(namespaces: readonly string[], read: (namespace: string) => T | undefined): T | undefined {
-  for (const namespace of namespaces) {
-    const value = read(namespace)
-    if (value !== undefined) return value
-  }
-}
-
-export function cleanVersion(value: unknown): string | undefined {
+export function parseVersion(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.trim() !== value || value.includes('..')) return
   if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return value
 }
 
-export function cdnBase(value: unknown): string {
+export function parseCdnOrigin(value: unknown): string {
   if (typeof value !== 'string') return DEFAULT_CDN
   const raw = value.trim().replace(/\/+$/, '')
   try {
@@ -29,7 +21,7 @@ export function cdnBase(value: unknown): string {
   }
 }
 
-export function safeApi(value: unknown): string | undefined {
+export function parseApiBaseUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return
   const url = value.trim()
   if (url === API_ORIGIN || url === '/') return url
@@ -41,7 +33,7 @@ export function safeApi(value: unknown): string | undefined {
   return origin + path.replace(/\/$/, '')
 }
 
-export function featureValue(value: unknown, key: string): unknown {
+function unwrapFeatureValue(value: unknown, key: string): unknown {
   if (!value || typeof value !== 'object') return value
   const feature = value as { on?: unknown; key?: unknown; value?: unknown }
   if (feature.key !== undefined && feature.key !== key) return
@@ -51,8 +43,8 @@ export function featureValue(value: unknown, key: string): unknown {
   }
 }
 
-export function booleanFeature(value: unknown, key: string): boolean | undefined {
-  const raw = featureValue(value, key)
+export function parseBooleanFeature(value: unknown, key: string): boolean | undefined {
+  const raw = unwrapFeatureValue(value, key)
   if (typeof raw === 'boolean') return raw
   if (raw === 1 || raw === 0) return raw === 1
   if (typeof raw !== 'string') return
@@ -61,14 +53,14 @@ export function booleanFeature(value: unknown, key: string): boolean | undefined
   if (['false', '0', 'off', 'no'].includes(normalized)) return false
 }
 
-export function nonEmptyText(value: unknown, max: number): string | undefined {
+export function parseSafeText(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== 'string') return
   const result = value.trim()
-  if (result && result.length <= max && !/[\u0000-\u001f\u007f<>]/.test(result)) return result
+  if (result && result.length <= maxLength && !/[\u0000-\u001f\u007f<>]/.test(result)) return result
 }
 
-export function safeTimezone(value: unknown): string | undefined {
-  const zone = nonEmptyText(value, 64)
+export function parseTimezone(value: unknown): string | undefined {
+  const zone = parseSafeText(value, 64)
   if (!zone || !/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/.test(zone)) return
   try {
     new Intl.DateTimeFormat('ru', { timeZone: zone })
@@ -78,25 +70,14 @@ export function safeTimezone(value: unknown): string | undefined {
   }
 }
 
-export function positiveInt(value: unknown): number | undefined {
+export function parsePositiveInt(value: unknown): number | undefined {
   const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
   if (!/^[1-9][0-9]{0,8}$/.test(raw)) return
   return Number(raw)
 }
 
-export function safeProvider(value: unknown): DefaultProvider | undefined {
+export function parseProvider(value: unknown): DefaultProvider | undefined {
   if (typeof value !== 'string') return
   const normalized = value.trim().toLowerCase()
   return PROVIDERS.find(item => item === normalized)
-}
-
-export function assignAppConfig<T extends object, K extends keyof T & string>(
-  target: T,
-  key: K,
-  namespaces: readonly string[],
-  readConfig: (namespace: string, key: string) => unknown,
-  parse: (value: unknown) => T[K] | undefined,
-): void {
-  const value = firstValid(namespaces, namespace => parse(readConfig(namespace, key)))
-  if (value !== undefined) target[key] = value
 }

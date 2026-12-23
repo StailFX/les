@@ -1,5 +1,5 @@
-import { DARK_BACKDROP, LINE, PINE, SHELL_BACKGROUND } from './backdrop'
-import { el, svgEl } from './domHelpers'
+import { createElement, createSvgElement } from './domBuilder'
+import { DARK_BACKDROP, PINE, SHELL_BACKGROUND } from './theme'
 
 const MARK_PATHS = ['M9.5 15v10', 'M16.5 10v20', 'M23.5 15v10', 'M30.5 10v20'] as const
 const MARK_ATTRS: Record<string, string> = {
@@ -28,8 +28,8 @@ const LOADING_STYLES = `
   }
 `
 
-function brandMark(dark: boolean): SVGElement | HTMLElement {
-  const mark = svgEl('svg')
+function createBrandMark(dark: boolean): SVGElement | HTMLElement {
+  const mark = createSvgElement('svg')
   for (const [attr, value] of Object.entries(MARK_ATTRS)) mark.setAttribute(attr, value)
   Object.assign(mark.style, {
     flex: 'none',
@@ -41,24 +41,24 @@ function brandMark(dark: boolean): SVGElement | HTMLElement {
       : '0 8px 24px -8px rgba(16, 63, 54, 0.28)',
   })
   for (const d of MARK_PATHS) {
-    const path = svgEl('path')
+    const path = createSvgElement('path')
     path.setAttribute('d', d)
     mark.append(path)
   }
   return mark
 }
 
-export function loadingView(dark: boolean): HTMLDivElement {
-  const brand = el(
+export function createLoadingView(dark: boolean): HTMLDivElement {
+  const brand = createElement(
     'div',
     { display: 'inline-flex', alignItems: 'center', gap: '12px', fontSize: '24px', fontWeight: '720', lineHeight: '1.1', letterSpacing: '-0.045em' },
-    [brandMark(dark), el('span', {}, ['Реплика'])],
+    [createBrandMark(dark), createElement('span', {}, ['Реплика'])],
   )
 
-  const indicator = el('div', { height: '100%', borderRadius: '999px', background: dark ? '#d8f6a2' : PINE })
+  const indicator = createElement('div', { height: '100%', borderRadius: '999px', background: dark ? '#d8f6a2' : PINE })
   indicator.className = 'les-loading-indicator'
 
-  const track = el(
+  const track = createElement(
     'div',
     { width: '148px', height: '3px', borderRadius: '999px', overflow: 'hidden', background: dark ? 'rgba(216, 246, 162, 0.18)' : 'rgba(16, 63, 54, 0.12)' },
     [indicator],
@@ -66,17 +66,17 @@ export function loadingView(dark: boolean): HTMLDivElement {
   track.className = 'les-loading-track'
   track.setAttribute('aria-hidden', 'true')
 
-  const status = el(
+  const status = createElement(
     'p',
     { margin: '0', fontSize: '13.5px', lineHeight: '1.4', fontWeight: '500', color: dark ? 'rgba(211, 226, 220, 0.82)' : '#526961' },
     [dark ? 'Открываем Реплику…' : 'Загрузка рабочего пространства…'],
   )
   status.setAttribute('role', 'status')
 
-  const card = el('div', { display: 'grid', justifyItems: 'center', gap: '18px', textAlign: 'center' }, [brand, track, status])
+  const card = createElement('div', { display: 'grid', justifyItems: 'center', gap: '18px', textAlign: 'center' }, [brand, track, status])
   card.className = 'les-loading-card'
 
-  return el(
+  return createElement(
     'div',
     {
       position: 'fixed',
@@ -89,21 +89,6 @@ export function loadingView(dark: boolean): HTMLDivElement {
       background: dark ? DARK_BACKDROP : SHELL_BACKGROUND,
       color: dark ? '#ffffff' : '#172e29',
     },
-    [el('style', {}, [LOADING_STYLES]), card],
+    [createElement('style', {}, [LOADING_STYLES]), card],
   )
-}
-
-export function errorView(message: string, hintText: string, retry: () => void): HTMLDivElement {
-  const text = el('p', { margin: '0', fontSize: '16px', lineHeight: '24px', fontWeight: '600' }, [message])
-  text.setAttribute('role', 'alert')
-  const hint = el('p', { margin: '0', fontSize: '14px', lineHeight: '20px', color: '#4b5b50' }, [hintText])
-  const button = el(
-    'button',
-    { justifySelf: 'start', minHeight: '40px', padding: '0 18px', border: '0', borderRadius: '10px', background: PINE, color: '#fff', font: 'inherit', fontWeight: '600', cursor: 'pointer' },
-    ['Повторить загрузку'],
-  )
-  button.type = 'button'
-  button.addEventListener('click', retry, { once: true })
-  const card = el('div', { maxWidth: '440px', width: '100%', background: '#fff', border: `1px solid ${LINE}`, borderRadius: '14px', padding: '24px', display: 'grid', gap: '12px', boxSizing: 'border-box' }, [text, hint, button])
-  return el('div', { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px 16px', boxSizing: 'border-box', background: SHELL_BACKGROUND, color: PINE }, [card])
 }

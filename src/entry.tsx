@@ -1,18 +1,17 @@
-import { DARK_BACKDROP, PINE, SHELL_BACKGROUND, isGuestDarkBackdrop } from './backdrop'
-import { el } from './domHelpers'
+import { isGuestDarkBackdrop } from './model/routeBackdrop'
+import { createElement } from './ui/domBuilder'
+import { FONT_STACK, applyFrameBackdrop } from './ui/theme'
 import {
-  loadHosted,
+  loadHostedIntake,
   releaseIntake,
-  type Host,
   type HostLifecycle,
+  type HostState,
   type LoaderConfig,
-} from './loader'
+} from './loader/intakeLoader'
 
 export const FIRE_SETTINGS_URL = 'https://brojs.ru/virtual-module.js'
 export const DEVELOP_SESSION_BUILD = String(Date.now())
 export const STAGE_TIMEOUT_MS = 10_000
-
-const FONT_STACK = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
 const LOADER_CONFIG: LoaderConfig = {
   settingsUrl: FIRE_SETTINGS_URL,
@@ -20,38 +19,37 @@ const LOADER_CONFIG: LoaderConfig = {
   timeoutMs: STAGE_TIMEOUT_MS,
 }
 
-let active: Host | undefined
+let activeHost: HostState | undefined
 
 const lifecycle: HostLifecycle = {
-  isActive: host => active === host,
-  activeUnmount: () => active?.intake?.unmount,
+  isActive: host => activeHost === host,
+  activeUnmount: () => activeHost?.intake?.unmount,
 }
 
-function createFrame(): HTMLDivElement {
-  const dark = isGuestDarkBackdrop()
-  return el('div', {
+function createHostFrame(): HTMLDivElement {
+  const frame = createElement('div', {
     position: 'relative',
     minHeight: '100vh',
-    background: dark ? DARK_BACKDROP : SHELL_BACKGROUND,
-    color: dark ? '#ffffff' : PINE,
     fontFamily: FONT_STACK,
     boxSizing: 'border-box',
   })
+  applyFrameBackdrop(frame, isGuestDarkBackdrop())
+  return frame
 }
 
-export default { default: createFrame }
+export default { default: createHostFrame }
 
-export function mount(Component: typeof createFrame, element: HTMLElement): Promise<void> {
+export function mount(Component: typeof createHostFrame, element: HTMLElement): Promise<void> {
   unmount()
-  const host: Host = { frame: Component() }
-  active = host
+  const host: HostState = { frame: Component() }
+  activeHost = host
   element.appendChild(host.frame)
-  return loadHosted(host, lifecycle, LOADER_CONFIG)
+  return loadHostedIntake(host, lifecycle, LOADER_CONFIG)
 }
 
 export function unmount(): void {
-  const host = active
-  active = undefined
+  const host = activeHost
+  activeHost = undefined
   if (!host) return
   host.cancel?.()
   releaseIntake(host)

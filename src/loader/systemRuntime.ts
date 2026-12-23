@@ -1,6 +1,5 @@
-import { isSandboxQuery } from './backdrop'
-
-export type Style = Partial<Record<string, string>>
+import { isSandboxQuery } from '../model/routeBackdrop'
+import type { FireSettings } from '../model/settingsTypes'
 
 export type SystemLoader = {
   import<T>(url: string): Promise<T>
@@ -9,6 +8,8 @@ export type SystemLoader = {
   set?(url: string, module: object): unknown
 }
 
+export type StageRunner = <T>(stage: string, operation: Promise<T>) => Promise<T>
+
 declare global {
   interface Window {
     System?: SystemLoader
@@ -16,28 +17,8 @@ declare global {
 }
 
 const PRECONNECT_ATTR = 'data-les-preconnect'
-const SVG_NS = 'http://www.w3.org/2000/svg'
 
-export function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  style: Style,
-  children: (Node | string)[] = [],
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  Object.assign(node.style, style)
-  node.append(...children)
-  return node
-}
-
-export function svgEl(tag: string): SVGElement | HTMLElement {
-  return typeof document.createElementNS === 'function'
-    ? document.createElementNS(SVG_NS, tag)
-    : document.createElement(tag)
-}
-
-export function clear(node: HTMLElement, ...children: (Node | string)[]): void {
-  node.replaceChildren(...children)
-}
+export class StageTimeout extends Error {}
 
 // Only warm the connection. Intake owns credentials, retries and the session request.
 export function warmApiConnection(apiBaseUrl?: string): void {
@@ -64,9 +45,7 @@ export function evictSystemModule(system: SystemLoader | undefined, url: string)
   }
 }
 
-export class StageTimeout extends Error {}
-
-export async function withTimeout<T>(
+export async function runWithTimeout<T>(
   stage: string,
   timeoutMs: number,
   operation: Promise<T>,
@@ -86,4 +65,19 @@ export async function withTimeout<T>(
     window.clearTimeout(timer)
     setCancel(undefined)
   }
+}
+
+export async function importFireSettings(
+  system: SystemLoader,
+  settingsUrl: string,
+  run: StageRunner,
+): Promise<FireSettings | undefined> {
+  let settled = false
+  const request = system.import<FireSettings>(settingsUrl).catch(() => {
+    if (!settled) evictSystemModule(system, settingsUrl)
+    return undefined
+  })
+  return run('настройки Fire', request).finally(() => {
+    settled = true
+  })
 }
