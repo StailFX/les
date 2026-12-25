@@ -1,5 +1,5 @@
 import { createElement, createSvgElement } from './domBuilder'
-import { DARK_BACKDROP, PINE, SHELL_BACKGROUND } from './theme'
+import { DARK_BACKDROP, INK, LIME, MUTED_INK, PINE, SHELL_BACKGROUND, WHITE } from './theme'
 
 const MARK_PATHS = ['M9.5 15v10', 'M16.5 10v20', 'M23.5 15v10', 'M30.5 10v20'] as const
 const MARK_ATTRS: Record<string, string> = {
@@ -34,8 +34,8 @@ function createBrandMark(dark: boolean): SVGElement | HTMLElement {
   Object.assign(mark.style, {
     flex: 'none',
     borderRadius: '29%',
-    background: dark ? '#d8f6a2' : PINE,
-    color: dark ? PINE : '#d8f6a2',
+    background: dark ? LIME : PINE,
+    color: dark ? PINE : LIME,
     boxShadow: dark
       ? '0 8px 24px -8px rgba(216, 246, 162, 0.4)'
       : '0 8px 24px -8px rgba(16, 63, 54, 0.28)',
@@ -55,7 +55,7 @@ export function createLoadingView(dark: boolean): HTMLDivElement {
     [createBrandMark(dark), createElement('span', {}, ['Реплика'])],
   )
 
-  const indicator = createElement('div', { height: '100%', borderRadius: '999px', background: dark ? '#d8f6a2' : PINE })
+  const indicator = createElement('div', { height: '100%', borderRadius: '999px', background: dark ? LIME : PINE })
   indicator.className = 'les-loading-indicator'
 
   const track = createElement(
@@ -68,7 +68,7 @@ export function createLoadingView(dark: boolean): HTMLDivElement {
 
   const status = createElement(
     'p',
-    { margin: '0', fontSize: '13.5px', lineHeight: '1.4', fontWeight: '500', color: dark ? 'rgba(211, 226, 220, 0.82)' : '#526961' },
+    { margin: '0', fontSize: '13.5px', lineHeight: '1.4', fontWeight: '500', color: dark ? 'rgba(211, 226, 220, 0.82)' : MUTED_INK },
     [dark ? 'Открываем Реплику…' : 'Загрузка рабочего пространства…'],
   )
   status.setAttribute('role', 'status')
@@ -87,7 +87,7 @@ export function createLoadingView(dark: boolean): HTMLDivElement {
       padding: '24px',
       boxSizing: 'border-box',
       background: dark ? DARK_BACKDROP : SHELL_BACKGROUND,
-      color: dark ? '#ffffff' : '#172e29',
+      color: dark ? WHITE : INK,
     },
     [createElement('style', {}, [LOADING_STYLES]), card],
   )

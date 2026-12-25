@@ -392,12 +392,14 @@ test('hosted intake loads its four real sections using the Les settings', async 
     const localDist = resolveChildDist(app, dist)
     if (localDist) {
       await routeModuleDist(page, app, versions[app], localDist, () => { requests.push(app) })
-    } else {
+    } else if (process.env.LES_ALLOW_CHILD_STUBS === '1') {
       await page.route(`${cdn}/meetings-${app}/${versions[app]}/index.js`, (route: Route) => {
         requests.push(app)
         const fallback = CHILD_FALLBACKS[app]
         return js(route, { body: childStubModule(fallback.heading, fallback.endpoint) })
       })
+    } else {
+      throw new Error(`Missing built dist for meetings-${app}; pass LES_${app.toUpperCase()}_DIST or build ../meetings-${app} (or set LES_ALLOW_CHILD_STUBS=1)`)
     }
   }
   const apiRequests: string[] = []

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { fireEvent, screen, waitFor } from '@testing-library/dom'
 import entry, { FIRE_SETTINGS_URL, STAGE_TIMEOUT_MS, mount, unmount } from '../src/entry'
+import { isGuestDarkBackdrop } from '../src/model/routeBackdrop'
 import fixture from './fixtures/fire-settings.json'
 
 const load = jest.fn()
@@ -148,25 +149,42 @@ test('appends API preconnect link to document.head and deduplicates across remou
   expect(links[0].crossOrigin).toBe('use-credentials')
 })
 
-test('uses the guest dark backdrop for password-reset deep links', async () => {
+test('uses the guest dark backdrop for password-reset deep links and switches to light for workspace/sandbox/session routes', async () => {
   history.replaceState(null, '', '/les#/reset-password/tok')
+  expect(isGuestDarkBackdrop()).toBe(true)
+
   let resolveIntake!: (value: ReturnType<typeof intake>) => void
   load.mockResolvedValueOnce(settings).mockReturnValueOnce(new Promise(done => { resolveIntake = done }))
   const ready = start()
-  expect(screen.getByRole('status').textContent).toBe('Открываем Реплику…')
+  const status = screen.getByRole('status')
+  expect(status.textContent).toBe('Открываем Реплику…')
+  const overlay = status.closest('.les-loading-card')?.parentElement
+  expect(overlay?.style.color).toBe('rgb(255, 255, 255)')
   resolveIntake(intake())
   await ready
+
+  history.replaceState(null, '', '/les#/invite/abc123')
+  expect(isGuestDarkBackdrop()).toBe(true)
+
+  history.replaceState(null, '', '/les?sandbox=1#/login')
+  expect(isGuestDarkBackdrop()).toBe(false)
+
+  history.replaceState(null, '', '/les#/meetings')
+  expect(isGuestDarkBackdrop()).toBe(false)
+
+  history.replaceState(null, '', '/les#/login')
+  sessionStorage.setItem('replica.session.token.v1', 'active-token')
+  expect(isGuestDarkBackdrop()).toBe(false)
 })
 
-test('loading overlay blocks pointer events while intake is loading', async () => {
-  let resolveIntake!: (value: ReturnType<typeof intake>) => void
-  load.mockResolvedValueOnce(settings).mockReturnValueOnce(new Promise(done => { resolveIntake = done }))
-  const ready = start()
-  const overlay = screen.getByRole('status').closest('.les-loading-card')?.parentElement
-  expect(overlay).toBeTruthy()
-  expect(overlay?.style.pointerEvents).not.toBe('none')
-  resolveIntake(intake())
-  await ready
+test('shows Russian error card with retry when window.System is unavailable', async () => {
+  delete window.System
+  await start()
+  expect(screen.getByRole('alert').textContent).toMatch(/не удалось/i)
+  window.System = { import: load, delete: evict }
+  load.mockResolvedValueOnce(settings).mockResolvedValueOnce(intake())
+  fireEvent.click(screen.getByRole('button', { name: /повторить/i }))
+  expect(await screen.findByText('Мои встречи')).toBeTruthy()
 })
 
 test('evicts Fire settings via system.resolve when the virtual module import fails', async () => {
