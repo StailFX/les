@@ -1,3 +1,4 @@
+import { readActiveVersions, RegistryError } from '../model/activeApps'
 import { isGuestDarkBackdrop } from '../model/routeBackdrop'
 import { resolveLesSettings } from '../model/settingsReader'
 import { replaceChildren } from '../ui/domBuilder'
@@ -48,7 +49,7 @@ export async function loadHostedIntake(
     const fireConfig = await importFireSettings(system, config.settingsUrl, run)
     if (!lifecycle.isActive(host)) return
 
-    const settings = resolveLesSettings(fireConfig)
+    const settings = resolveLesSettings(fireConfig, readActiveVersions(document))
     warmApiConnection(settings.hosted.apiBaseUrl)
     intakeUrl = buildIntakeUrl(settings.intakeUrl, config.developBuild, retry)
 
@@ -76,6 +77,10 @@ export async function loadHostedIntake(
     if (!lifecycle.isActive(host)) return
     releaseIntake(host)
     const timedOut = error instanceof StageTimeout
+    if (error instanceof RegistryError) {
+      message = 'Не удалось определить активные версии приложений в BroJS.'
+      hint = 'Обновите страницу. Если ошибка повторится, проверьте настройки приложений на стенде.'
+    }
     if (timedOut) message = error.message
     if (intakeUrl || timedOut) evictSystemModule(system, intakeUrl ?? config.settingsUrl)
     const nextRetry = timedOut && intakeUrl ? retry + 1 : retry

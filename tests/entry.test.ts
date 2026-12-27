@@ -273,3 +273,16 @@ test('a late mount releases its own instance when retry uses a different module'
     jest.useRealTimers()
   }
 })
+
+test('stops before loading a stale configured build when the Fire registry is incomplete', async () => {
+  document.head.insertAdjacentHTML('beforeend', '<script>fireapp({apps: {}, navigations: {}})</script>')
+  const script = document.head.lastElementChild!
+  try {
+    load.mockResolvedValueOnce(settings)
+    await start()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert').textContent).toMatch(/активные версии/)
+  } finally {
+    script.remove()
+  }
+})

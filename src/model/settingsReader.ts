@@ -1,3 +1,4 @@
+import type { ActiveVersions } from './activeApps'
 import {
   parseApiBaseUrl,
   parseBooleanFeature,
@@ -44,7 +45,7 @@ export function isDevelopModuleUrl(value: string, app?: ModuleApp): boolean {
   }
 }
 
-export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; hosted: HostedOptions } {
+export function resolveLesSettings(config?: FireSettings, active?: ActiveVersions): { intakeUrl: string; hosted: HostedOptions } {
   const readConfig = (namespace: string, key: string) => config?.getConfigValue?.(`${namespace}.${key}`)
   const readFeature = (namespace: string, key: string) =>
     config?.getFeatureValue?.(namespace, key) ?? config?.getFeatures?.(namespace)?.[key]
@@ -52,7 +53,7 @@ export function resolveLesSettings(config?: FireSettings): { intakeUrl: string; 
   const cdn = parseCdnOrigin(config?.getConfigValue?.('baseUrl'))
   const apiBaseUrl = pickFirstValid(namespace => parseApiBaseUrl(readConfig(namespace, 'api')))
   const resolveModuleUrl = (app: ModuleApp): string => {
-    const version = pickFirstValid(namespace => parseVersion(readConfig(namespace, `${app}Version`)))
+    const version = active?.[app] ?? pickFirstValid(namespace => parseVersion(readConfig(namespace, `${app}Version`)))
     return buildModuleEntryUrl(cdn, app, version ?? 'develop')
   }
 
