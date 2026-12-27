@@ -18,6 +18,7 @@ let browser: { newPage(): Promise<Page>; close(): Promise<void> }
 
 type ChildSection = 'protocol' | 'board' | 'followup'
 type FireSettingsFixture = {
+  versions?: Partial<Record<'intake' | ChildSection, string>>
   config?: Record<string, unknown>
   features?: Record<string, Record<string, unknown>>
 }
@@ -113,29 +114,37 @@ async function openPage(t: TestContext, settings: FireSettingsFixture = {}, stan
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(10_000)
-  const fire = {
+  const app = (section: 'intake' | ChildSection) => ({
+    name: 'meetings-' + section,
+    version: settings.versions?.[section] ?? 'develop',
+  })
+  const fire = () => ({
     apps: {
       Les: { name: 'les', version: 'develop' },
       les: { name: 'les', version: 'develop' },
-      'meetings-intake': { name: 'meetings-intake', version: 'develop' },
+      'meetings-intake': app('intake'),
+      'meetings-protocol': app('protocol'),
+      'meetings-board': app('board'),
+      'meetings-followup': app('followup'),
     },
     navigations: { 'Les.main': '/Les', 'les.main': '/les', 'meetings-intake.main': '/meetings-intake' },
     config: { baseUrl: origin, ...settings.config },
     features: settings.features ?? {},
-  }
-  const html = `<!doctype html><meta charset="utf-8"><div id="app"></div>
-    <script src="${fireUrl}"></script><script>window.fireReady = fireapp(${JSON.stringify(fire)})</script>`
+  })
+  const html = () => `<!doctype html><meta charset="utf-8"><div id="app"></div>
+    <script src="${fireUrl}"></script><script>window.fireReady = fireapp(${JSON.stringify(fire())})</script>`
   await page.route(`${origin}/**`, (route: Route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/les/develop/index.js') return js(route, { path: lesDist })
-    if (path === '/meetings-intake/develop/index.js') return js(route, standalone)
-    if (intakeDist && path.startsWith('/meetings-intake/develop/assets/')) {
-      const asset = path.slice('/meetings-intake/develop/assets/'.length)
+    const intakePath = '/meetings-intake/' + app('intake').version
+    if (path === intakePath + '/index.js') return js(route, standalone)
+    if (intakeDist && path.startsWith(intakePath + '/assets/')) {
+      const asset = path.slice((intakePath + '/assets/').length)
       if (asset && !asset.includes('..') && !asset.includes('/')) {
         return js(route, { path: join(intakeDist, 'assets', asset) })
       }
     }
-    if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html })
+    if (route.request().isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: html() })
     return route.fulfill({ status: 404 })
   })
   return page
@@ -187,7 +196,8 @@ function navigateWithFire(page: Page, path: string) {
 }
 
 test('real Fire opens both Les routes, forwards settings and unmounts when leaving', async (t: TestContext) => {
-  const page = await openPage(t, fixture)
+  const versions = { intake: 'v1.3.0', protocol: 'v1.2.0', board: 'f4-v2', followup: 'v1.2.0' }
+  const page = await openPage(t, { ...fixture, versions })
   await page.route('https://static.brojs.ru/meetings-intake/v1.3.0/index.js', (route: Route) => js(route, { body: hostedModule }))
   const firstUrl = `${origin}/les?keep=1#/sources/meeting/segments/revision`
   await page.goto(firstUrl)
@@ -234,6 +244,26 @@ test('real Fire opens both Les routes, forwards settings and unmounts when leavi
   await page.getByText('Hosted intake').waitFor()
   assert.equal(page.url(), `${origin}/Les#/board`)
   assert.deepEqual((await events()).map(event => event.type), ['mount', 'unmount', 'mount'])
+})
+
+test('real Fire follows activation and rollback on reload despite stale Les settings', async (t: TestContext) => {
+  const versions = { intake: '1.7.6', board: '1.5.5' }
+  const config = { 'les.intakeVersion': '1.7.5', 'Les.boardVersion': '1.5.4' }
+  const page = await openPage(t, { versions, config })
+  const requests: string[] = []
+  await page.route(`${cdn}/meetings-intake/*/index.js`, (route: Route) => {
+    requests.push(route.request().url())
+    return js(route, { body: hostedModule })
+  })
+  for (const [intake, board] of [['1.7.6', '1.5.5'], ['1.7.7', '1.5.6'], ['1.7.6', '1.5.5']]) {
+    Object.assign(versions, { intake, board })
+    if (page.url() === 'about:blank') await page.goto(`${origin}/les#/board`)
+    else await page.reload()
+    await page.getByText('Hosted intake').waitFor()
+    assert.deepEqual(requests.splice(0), [`${cdn}/meetings-intake/${intake}/index.js`])
+    const options = await page.evaluate(() => window.intakeEvents[0].options) as { moduleUrls: { board: string } }
+    assert.equal(options.moduleUrls.board, `${cdn}/meetings-board/${board}/index.js`)
+  }
 })
 
 test('real Fire retries a rejected import and an incompatible intake module', async (t: TestContext) => {
@@ -362,7 +392,7 @@ test('workspace route loader shows workspace status without guest gradient backd
   assert.equal(await page.getByRole('status').count(), 0)
 })
 
-test('hosted intake loads its four real sections using the Les settings', async (t: TestContext) => {
+test('hosted intake loads all real sections from active Fire apps despite stale Les settings', async (t: TestContext) => {
   const dist = requireIntakeDist()
   const versions: Record<'intake' | ChildSection, string> = {
     intake: '1.7.0',
@@ -373,16 +403,16 @@ test('hosted intake loads its four real sections using the Les settings', async 
   const config: Record<string, string> = {
     'Les.api': '/les-api',
     'meetings-intake.api': '/legacy-api',
-    'les.intakeVersion': versions.intake,
-    'les.protocolVersion': versions.protocol,
-    'les.boardVersion': versions.board,
-    'les.followupVersion': versions.followup,
+    'les.intakeVersion': '0.0.1',
+    'les.protocolVersion': '0.0.1',
+    'les.boardVersion': '0.0.1',
+    'les.followupVersion': '0.0.1',
   }
   const features = { les: {
     agenda: { on: false, key: 'agenda' },
     followup: { on: true, key: 'followup', value: 'true' },
   } }
-  const page = await openPage(t, { config, features }, {
+  const page = await openPage(t, { config, features, versions }, {
     path: join(dist, 'index.js'),
   })
   await routeModuleDist(page, 'intake', versions.intake, dist)
@@ -436,7 +466,7 @@ test('built guest page opens the sample agenda and both access routes', async (t
   const config: Record<string, string> = { 'Les.api': '/les-api', 'Les.intakeVersion': '1.7.0' }
   const features = { Les: { auth: { on: true, key: 'auth', value: 'true' } } }
   const bundle = { path: join(dist, 'index.js') }
-  const page = await openPage(t, { config, features }, bundle)
+  const page = await openPage(t, { config, features, versions: { intake: '1.7.0' } }, bundle)
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
   await routeModuleDist(page, 'intake', '1.7.0', dist)
